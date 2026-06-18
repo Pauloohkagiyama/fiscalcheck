@@ -1908,13 +1908,14 @@ function processNfPdfs(files) {
         })
         .catch(function(err) {
           dbg('ERRO ' + file.name + ': ' + err.message);
-          // Fallback: salvar sem dados mas com PDF para tentar depois
+          toast('Erro ao ler ' + file.name + ': ' + err.message.substring(0,60), 'danger');
+          // Salvar mesmo com erro — PDF fica no banco, dados podem ser editados depois
           processados.push({
             numero:'', serie:'', data:'', cnpj_emitente:'', nome_emitente:'',
             valor_total:0, valor_mo:0, valor_pecas:0, placa:'', modelo_veiculo:'',
-            descricao:'ERRO: ' + err.message.substring(0,100),
-            ocr_texto:'', arquivo:file.name, pdfUrl:pdfUrl, os_vinculada:null,
-            _pdfBuf: buf
+            descricao:'ERRO_LEITURA: ' + err.message.substring(0,80),
+            ocr_texto:'', arquivo:file.name, pdfUrl:pdfUrl,
+            _pdfBuf:buf, os_vinculada:null
           });
           pending--;
           if (pending === 0) finalizarNfs(processados);
