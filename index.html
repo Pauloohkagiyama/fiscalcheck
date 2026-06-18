@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FiscalCheck</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+
 <style>
 :root {
   --bg:      #F0F2F5;
@@ -223,6 +225,10 @@ table tbody tr:hover{background:var(--bg3);}
 </style>
 </head>
 <body>
+<div id="debug-panel" style="position:fixed;bottom:0;left:0;right:0;background:#1a1a1a;color:#0f0;font-family:monospace;font-size:11px;padding:4px 10px;z-index:99999;max-height:80px;overflow-y:auto;display:none">
+  <strong>DEBUG</strong> <button onclick="document.getElementById('debug-panel').style.display='none'" style="background:red;color:white;border:none;padding:1px 6px;cursor:pointer;margin-left:8px">X</button>
+  <div id="debug-log"></div>
+</div>
 
 <!-- LOGIN -->
 <div id="login-screen">
@@ -252,10 +258,12 @@ table tbody tr:hover{background:var(--bg3);}
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         Dashboard
       </div>
-      <div class="nav-sec">Módulos</div>
+      <div class="nav-sec">Modulos</div>
+      <div id="mod-nav-area"><!-- modulos dinamicos --></div>
+      <div class="nav-sec">Fiscal</div>
       <div class="nav-item" id="nav-os" onclick="showPage('os')">
         <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        Ordens de Serviço
+        Ordens de Servico
       </div>
       <div class="nav-item" id="nav-nfs" onclick="showPage('nfs')">
         <svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -263,7 +271,7 @@ table tbody tr:hover{background:var(--bg3);}
       </div>
       <div class="nav-item" id="nav-confronto" onclick="showPage('confronto')">
         <svg viewBox="0 0 24 24"><path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-        Confronto NF × OS
+        Confronto NF x OS
       </div>
       <div class="nav-sec">Sistema</div>
       <div class="nav-item" id="nav-importacao" onclick="showPage('importacao')">
@@ -295,6 +303,11 @@ table tbody tr:hover{background:var(--bg3);}
     <div id="page-confronto" style="display:none"></div>
     <div id="page-importacao" style="display:none"></div>
     <div id="page-config" style="display:none"></div>
+    <div id="page-oficina" style="display:none"></div>
+    <div id="page-funilaria" style="display:none"></div>
+    <div id="page-frotas" style="display:none"></div>
+    <div id="page-alinhador" style="display:none"></div>
+    <div id="page-acessorios" style="display:none"></div>
   </main>
 </div>
 
@@ -308,6 +321,29 @@ table tbody tr:hover{background:var(--bg3);}
 <div id="toast-wrap"></div>
 
 <script>
+function dbg(msg) {
+  console.log('[DBG]', msg);
+  var p = document.getElementById('debug-panel');
+  var l = document.getElementById('debug-log');
+  if(p && l) {
+    p.style.display = 'block';
+    var d = document.createElement('div');
+    d.textContent = new Date().toLocaleTimeString() + ' ' + msg;
+    l.appendChild(d);
+    p.scrollTop = p.scrollHeight;
+  }
+}
+window.onerror = function(msg, src, line, col, err) {
+  dbg('ERROR: ' + msg + ' (L' + line + ')');
+  document.getElementById('debug-panel').style.display='block';
+  console.error('[GLOBAL ERROR]', msg, 'at line', line, err);
+  return false;
+};
+window.addEventListener('unhandledrejection', function(e) {
+  dbg('PROMISE REJECT: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+  console.error('[PROMISE REJECT]', e.reason);
+});
+
 /* ── SUPABASE ─────────────────────────────────────── */
 var SUPA_URL = 'https://ihatqgonudzwojtxqkha.supabase.co';
 var SUPA_KEY = 'sb_publishable_IxOtWl24UgMvVCT7yd_G2g_FOFAs04U';
@@ -321,9 +357,263 @@ var _nfs = [];
 var _cfg = null;
 var _osPag = 0;
 var OS_PER_PAGE = 100;
+var _dbReady = false;
+
+// Módulos configuráveis - definição padrão
+var MODULOS_DEF = [
+  {id:'oficina',   label:'Oficina',   secoes:['MECANICA'],            icone:'wrench',  ativo:true},
+  {id:'funilaria', label:'Funilaria', secoes:['FUNILARIA'],           icone:'car',     ativo:true},
+  {id:'frotas',    label:'Frotas',    secoes:['FROTAS'],              icone:'truck',   ativo:true},
+  {id:'alinhador', label:'Alinhador', secoes:['ALINHAMENTO'],         icone:'target',  ativo:true},
+  {id:'acessorios',label:'Acessorios',secoes:['ACESSORIOS'],          icone:'package', ativo:false}
+];
+
+/* ── SUPABASE DB ──────────────────────────────────── */
+async function dbInit() {
+  // Carregar fornecedores
+  try {
+    var res = await _supa.from('fornecedores').select('*').eq('ativo',true);
+    if (res.data && res.data.length) {
+      _cfg.fornecedores = res.data.map(function(f) {
+        return {
+          id: f.id, nome: f.nome, cnpj: f.cnpj||'',
+          palavras_chave: f.palavras_chave ? f.palavras_chave.split(',').map(function(x){return x.trim();}) : [f.nome.toUpperCase()],
+          regras: {
+            servico_pct_fornecedor: parseFloat(f.servico_pct_fornecedor)||60,
+            pecas_pct_fornecedor:   parseFloat(f.pecas_pct_fornecedor)||5,
+            interno_valor_igual:    f.interno_valor_igual!==false,
+            particular_tem_pecas:   f.particular_tem_pecas===true
+          }
+        };
+      });
+    }
+  } catch(e) { console.warn('fornecedores:', e); }
+
+  // Carregar NFs
+  try {
+    var rn = await _supa.from('nfs').select('*').order('importado_em',{ascending:false});
+    if (rn.data && rn.data.length) {
+      _nfs = rn.data.map(function(n) {
+        // Reconstruir pdfUrl a partir do base64 salvo
+        var pdfUrl = null;
+        var ocrTxt = n.ocr_texto||'';
+        if (ocrTxt.indexOf('PDF_B64:') === 0) {
+          try {
+            var b64 = ocrTxt.substring(8);
+            var binary = atob(b64);
+            var bytes = new Uint8Array(binary.length);
+            for (var i=0;i<binary.length;i++) bytes[i] = binary.charCodeAt(i);
+            var blob = new Blob([bytes], {type:'application/pdf'});
+            pdfUrl = URL.createObjectURL(blob);
+            ocrTxt = ''; // limpar para não poluir
+          } catch(e) { console.warn('Erro reconstruir PDF:', e); }
+        }
+        return {
+          id: n.id,
+          numero: n.numero||'', serie: n.serie||'', data: n.data_emissao||'',
+          cnpj_emitente: n.cnpj_emitente||'', nome_emitente: n.nome_emitente||'',
+          valor_total:    parseFloat(n.valor_total)||0,
+          valor_mo:       parseFloat(n.valor_mo)||0,
+          valor_pecas:    parseFloat(n.valor_pecas)||0,
+          placa:          n.placa||'',
+          modelo_veiculo: n.modelo_veiculo||'',
+          descricao:      n.descricao||'',
+          vencimento:     n.vencimento||'',
+          ocr_texto:      ocrTxt,
+          arquivo:        n.nome_arquivo||'',
+          pdfUrl:         pdfUrl,
+          os_vinculada:   n.os_vinculada||null,
+          status:         n.status||'pendente'
+        };
+      });
+    }
+  } catch(e) { console.warn('nfs:', e); }
+
+  // Carregar OS (linhas agrupadas)
+  try {
+    var ro = await _supa.from('os_linhas').select('*').order('nro_os');
+    if (ro.data && ro.data.length) {
+      _osRows = ro.data.map(function(r) {
+        return {
+          NRO_OS: r.nro_os, TIPO_ITEM: r.tipo_item, TIPO_OS: r.tipo_os,
+          NRO_LANCAMENTO: r.nro_lancamento, TIPO_SERVICO: r.tipo_servico,
+          CONTATO: r.contato, DTA_FIM_FRANQUIA: r.dta_fim_franquia,
+          NRO_NOTA: r.nro_nota, SERIE_NOTA: r.serie_nota,
+          DTA_EMISSAO: r.dta_emissao, DATA: r.data_os,
+          VAL_UNITARIO: String(r.val_unitario||0).replace('.',','),
+          VLR_ITEM: String(r.vlr_item||0).replace('.',','),
+          QUANTIDADE: String(r.quantidade||1),
+          VAL_DESCONTO: String(r.val_desconto||0),
+          NOME_CLIENTE: r.nome_cliente||'', MECANICO: r.mecanico||'',
+          NOME_MECANICO: r.nome_mecanico||'', EQUIPE: r.equipe||'',
+          NOME_EQUIPE: r.nome_equipe||'', SECAO_OFICINA: r.secao_oficina||'',
+          NOME_SECAO: r.nome_secao||'', CATEGORIA_OS: r.categoria_os||'',
+          NOME_CATEGORIA: r.nome_categoria||'', DESCRICAO: r.descricao||'',
+          ITEM: r.item||'', OBSERVACAO: r.observacao||'',
+          DES_DIAGNOSTICO: r.des_diagnostico||''
+        };
+      });
+      _os = agruparOs(_osRows);
+    }
+  } catch(e) { console.warn('os_linhas:', e); }
+
+  // Carregar gemini_key
+  try {
+    var gk = await _supa.from('cfg_sistema').select('valor').eq('chave','gemini_key').maybeSingle();
+    if (gk.data) _cfg.gemini_key = JSON.parse(gk.data.valor);
+  } catch(e) {}
+  // Fallback e override: localStorage tem prioridade (editado pelo usuário)
+  try {
+    var lk = localStorage.getItem('fiscalcheck_api_key') || localStorage.getItem('fiscalcheck_gemini_key');
+    if (lk) _cfg.gemini_key = lk;
+  } catch(e) {}
+
+  _dbReady = true;
+}
+
+async function dbSalvarOsLinhas(rows, nomeArq) {
+  // Salvar relatório
+  var relRes = await _supa.from('relatorios').insert({
+    nome_arquivo: nomeArq,
+    total_linhas: rows.length
+  }).select().single();
+  var relId = relRes.data ? relRes.data.id : null;
+
+  // Inserir linhas em lotes de 500
+  var BATCH = 500;
+  for (var i=0; i<rows.length; i+=BATCH) {
+    var lote = rows.slice(i, i+BATCH).map(function(r) {
+      return {
+        relatorio_id:   relId,
+        nro_os:         r.NRO_OS,
+        tipo_item:      r.TIPO_ITEM,
+        tipo_os:        r.TIPO_OS,
+        nro_lancamento: r.NRO_LANCAMENTO,
+        tipo_servico:   r.TIPO_SERVICO,
+        contato:        r.CONTATO,
+        dta_fim_franquia: r.DTA_FIM_FRANQUIA,
+        nro_nota:       r.NRO_NOTA,
+        serie_nota:     r.SERIE_NOTA,
+        dta_emissao:    r.DTA_EMISSAO,
+        data_os:        r.DATA,
+        val_unitario:   parseVal(r.VAL_UNITARIO),
+        vlr_item:       parseVal(r.VLR_ITEM),
+        quantidade:     parseVal(r.QUANTIDADE)||1,
+        val_desconto:   parseVal(r.VAL_DESCONTO),
+        nome_cliente:   r.NOME_CLIENTE,
+        mecanico:       r.MECANICO,
+        nome_mecanico:  r.NOME_MECANICO,
+        equipe:         r.EQUIPE,
+        nome_equipe:    r.NOME_EQUIPE,
+        secao_oficina:  r.SECAO_OFICINA,
+        nome_secao:     r.NOME_SECAO,
+        categoria_os:   r.CATEGORIA_OS,
+        nome_categoria: r.NOME_CATEGORIA,
+        descricao:      r.DESCRICAO,
+        item:           r.ITEM,
+        observacao:     r.OBSERVACAO,
+        des_diagnostico:r.DES_DIAGNOSTICO
+      };
+    });
+    var ins = await _supa.from('os_linhas').insert(lote);
+    if (ins.error) console.error('Erro lote OS:', ins.error);
+  }
+  // Atualizar total_os no relatório
+  if (relId) {
+    var osCount = agruparOs(rows).length;
+    await _supa.from('relatorios').update({total_os: osCount}).eq('id', relId);
+  }
+}
+
+async function dbSalvarNf(nf) {
+  // Verificar duplicata
+  var check = await _supa.from('nfs').select('id').eq('nome_arquivo', nf.arquivo).maybeSingle();
+  if (check.data) { nf.id = check.data.id; return check; }
+
+  // Salvar PDF como base64 para recuperar depois (sem depender do blob URL)
+  var pdfB64 = '';
+  if (nf._pdfBuf) {
+    try {
+      var bytes = new Uint8Array(nf._pdfBuf);
+      var binary = '';
+      for (var i=0;i<bytes.byteLength;i+=8192) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i,Math.min(i+8192,bytes.byteLength)));
+      }
+      pdfB64 = 'PDF_B64:' + btoa(binary);
+    } catch(e) { console.warn('Erro salvar PDF b64:', e); }
+  }
+
+  var ins = await _supa.from('nfs').insert({
+    numero:         nf.numero,
+    serie:          nf.serie,
+    data_emissao:   nf.data,
+    cnpj_emitente:  nf.cnpj_emitente,
+    nome_emitente:  nf.nome_emitente,
+    valor_total:    nf.valor_total,
+    valor_mo:       nf.valor_mo,
+    valor_pecas:    nf.valor_pecas,
+    placa:          nf.placa,
+    descricao:      String(nf.descricao||'').substring(0,500),
+    nome_arquivo:   nf.arquivo,
+    modelo_veiculo: String(nf.modelo_veiculo||'').substring(0,100),
+    ocr_texto:      pdfB64 || String(nf.ocr_texto||'').substring(0,3000),
+    os_vinculada:   nf.os_vinculada||null,
+    status:         'pendente'
+  }).select().single();
+  if (ins.data) nf.id = ins.data.id;
+  return ins;
+}
+
+async function dbAtualizarVinculo(nf) {
+  if (!nf.id) return;
+  var c = calcConfronto(nf, _os);
+  await _supa.from('nfs').update({
+    os_vinculada: nf.os_vinculada||null,
+    status: c.status
+  }).eq('id', nf.id);
+}
+
+async function dbSalvarFornecedor(forn) {
+  return await _supa.from('fornecedores').insert({
+    nome:                   forn.nome,
+    cnpj:                   forn.cnpj,
+    palavras_chave:         (forn.palavras_chave||[]).join(','),
+    servico_pct_fornecedor: forn.regras.servico_pct_fornecedor,
+    pecas_pct_fornecedor:   forn.regras.pecas_pct_fornecedor,
+    interno_valor_igual:    forn.regras.interno_valor_igual,
+    particular_tem_pecas:   forn.regras.particular_tem_pecas
+  }).select().single();
+}
+
+async function dbAtualizarFornecedor(forn) {
+  if (!forn.id || isNaN(forn.id)) return;
+  await _supa.from('fornecedores').update({
+    palavras_chave:         (forn.palavras_chave||[]).join(','),
+    servico_pct_fornecedor: forn.regras.servico_pct_fornecedor,
+    pecas_pct_fornecedor:   forn.regras.pecas_pct_fornecedor,
+    interno_valor_igual:    forn.regras.interno_valor_igual,
+    particular_tem_pecas:   forn.regras.particular_tem_pecas
+  }).eq('id', forn.id);
+}
+
+async function dbRemoverNf(nf) {
+  if (!nf.id) return;
+  await _supa.from('nfs').delete().eq('id', nf.id);
+}
+
+async function dbLimparOs() {
+  await _supa.from('os_linhas').delete().neq('id', 0);
+  await _supa.from('relatorios').delete().neq('id', 0);
+}
+
+async function dbLimparNfs() {
+  await _supa.from('nfs').delete().neq('id', 0);
+}
 
 /* ── CONFIG PADRÃO ────────────────────────────────── */
 var CFG_DEFAULT = {
+  gemini_key: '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',
+  modulos_ativos: {oficina:true, funilaria:true, frotas:true, alinhador:true, acessorios:false},
   fornecedores: [
     {
       id: 'sm', nome: 'SM Reparações Automotivas', cnpj: '43.678.634/0001-00',
@@ -357,7 +647,23 @@ function afterLogin() {
   document.getElementById('app').style.display = 'block';
   document.getElementById('user-nm').textContent = _user.nome;
   document.getElementById('user-av').textContent = _user.nome[0];
+  // Carregar módulos ativos da config
+  if (_cfg && _cfg.modulos_ativos) {
+    MODULOS_DEF.forEach(function(m){
+      if (_cfg.modulos_ativos[m.id] !== undefined) m.ativo = _cfg.modulos_ativos[m.id];
+    });
+  }
+  renderSidebar();
   showPage('dashboard');
+  S('page-dashboard','<div class="loading-c"><div class="spinner"></div> Carregando dados do servidor...</div>');
+  dbInit().then(function() {
+    renderSidebar();
+    showPage('dashboard');
+  }).catch(function(e) {
+    console.error('dbInit error:', e);
+    renderSidebar();
+    showPage('dashboard');
+  });
 }
 function doLogout() {
   document.getElementById('app').style.display = 'none';
@@ -366,14 +672,65 @@ function doLogout() {
 }
 
 /* ── NAVEGAÇÃO ────────────────────────────────────── */
-var PAGES = ['dashboard','os','nfs','confronto','importacao','config'];
+var PAGES_BASE = ['dashboard','os','nfs','confronto','importacao','config'];
+var PAGES_MOD  = ['oficina','funilaria','frotas','alinhador','acessorios'];
+var PAGES = PAGES_BASE.concat(PAGES_MOD);
+
+function getModulosAtivos() {
+  return MODULOS_DEF.filter(function(m){
+    return _cfg && _cfg.modulos_ativos && _cfg.modulos_ativos[m.id] !== false && m.ativo !== false;
+  });
+}
+
+function renderSidebar() {
+  var modAtivos = getModulosAtivos();
+  var modHtml = modAtivos.map(function(m){
+    var icons = {
+      wrench:'<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>',
+      car:'<path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v9a2 2 0 01-2 2h-2m-4 0a2 2 0 11-4 0 2 2 0 014 0zm6 0a2 2 0 11-4 0 2 2 0 014 0z"/>',
+      truck:'<rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 5v3h-7V8zM5.5 21a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm13 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3z"/>',
+      target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+      package:'<path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>'
+    };
+    return '<div class="nav-item" id="nav-'+m.id+'" onclick="showPage(\''+m.id+'\')">'+
+      '<svg viewBox="0 0 24 24">'+(icons[m.icone]||icons.wrench)+'</svg>'+
+      m.label+
+    '</div>';
+  }).join('');
+
+  // Renderizar nav-items dos módulos
+  var modNav = document.getElementById('mod-nav-area');
+  if (modNav) modNav.innerHTML = modHtml;
+
+  // Criar páginas que não existem
+  modAtivos.forEach(function(m){
+    if (!document.getElementById('page-'+m.id)) {
+      var div = document.createElement('div');
+      div.id = 'page-'+m.id;
+      div.style.display = 'none';
+      document.getElementById('main').appendChild(div);
+    }
+  });
+}
+
 function showPage(p) {
+  dbg('showPage('+p+') called');
   PAGES.forEach(function(id){
-    document.getElementById('page-'+id).style.display = (id===p)?'':'none';
+    var el=document.getElementById('page-'+id);
+    if(el) el.style.display = (id===p)?'':'none';
     var n=document.getElementById('nav-'+id);
     if(n) n.classList.toggle('active', id===p);
   });
-  ({dashboard:renderDash,os:renderOs,nfs:renderNfs,confronto:renderConfronto,importacao:renderImportacao,config:renderConfig})[p]();
+  var fns = {
+    dashboard:renderDash, os:renderOs, nfs:renderNfs,
+    confronto:renderConfronto, importacao:renderImportacao, config:renderConfig,
+    oficina:function(){renderModulo('oficina');},
+    funilaria:function(){renderModulo('funilaria');},
+    frotas:function(){renderModulo('frotas');},
+    alinhador:function(){renderModulo('alinhador');},
+    acessorios:function(){renderModulo('acessorios');}
+  };
+  if (fns[p]) fns[p]();
 }
 
 /* ── TOAST ────────────────────────────────────────── */
@@ -448,7 +805,10 @@ function agruparOs(rows) {
   });
   // Converter Set para Array para serialização
   var result = Object.values(map);
-  result.forEach(function(o){ o.notas_emitidas=Array.from(o.notas_emitidas); });
+  result.forEach(function(o){
+    o.notas_emitidas = Array.from(o.notas_emitidas||[]);
+    if (!o.itens) o.itens = [];
+  });
   return result;
 }
 
@@ -570,7 +930,7 @@ function calcConfronto(nf, osAgrupadas) {
   if (!osMatch && nf.placa) {
     var placaNorm = nf.placa.replace(/[-\s]/g,'').toUpperCase();
     osAgrupadas.forEach(function(os) {
-      os.itens.forEach(function(item) {
+      (os.itens||[]).forEach(function(item) {
         var desc = (item.DESCRICAO||'').toUpperCase().replace(/[-\s]/g,'');
         var obs  = (item.OBSERVACAO||'').toUpperCase().replace(/[-\s]/g,'');
         var it   = (item.ITEM||'').toUpperCase().replace(/[-\s]/g,'');
@@ -720,13 +1080,13 @@ function osRefresh() {
       && (!tipo||o.tipo_os===tipo)
       && (!secao||o.secao===secao);
   });
-  if (!lista.length) { S('os-tbody','<tr><td colspan="10"><div class="empty"><p>Nenhuma OS encontrada'+(totalOs===0?' — <a href=\"#\" onclick=\"showPage(\'importacao\');return false\">Importar</a>':'')+'</p></div></td></tr>'); S('os-pag',''); return; }
+  if (!lista.length) { S('os-tbody','<tr><td colspan="10"><div class="empty"><p>Nenhuma OS encontrada'+(_os.length===0?' — <a href="#" onclick="showPage(\'importacao\');return false">Importar</a>':'')+'</p></div></td></tr>'); S('os-pag',''); return; }
   var start=_osPag*OS_PER_PAGE;
   if (start>=lista.length) { _osPag=0; start=0; }
   var pag=lista.slice(start,start+OS_PER_PAGE);
   S('os-tbody', pag.map(function(o){
     var total=o.fat_pecas+o.fat_servico;
-    return '<tr>'+
+    return '<tr style="cursor:pointer" onclick="modalOsResumo(\''+H(o.nro_os)+'\')">'+' '+
       '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(o.nro_os)+'</span></td>'+
       '<td style="white-space:nowrap">'+fmtDate(o.data)+'</td>'+
       '<td>'+badgeTipoOs(o.tipo_os)+'</td>'+
@@ -736,7 +1096,7 @@ function osRefresh() {
       '<td class="mono '+(o.fat_pecas>0?'c-accent':'')+'">'+fmt(o.fat_pecas)+'</td>'+
       '<td class="mono '+(o.fat_servico>0?'c-ok':'')+'">'+fmt(o.fat_servico)+'</td>'+
       '<td class="mono" style="font-weight:600">'+fmt(total)+'</td>'+
-      '<td><button class="btn btn-ghost btn-xs" onclick="modalOsDetalhe(\''+H(o.nro_os)+'\')">Ver</button></td>'+
+      '<td><button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();modalOsDetalhe(\''+H(o.nro_os)+'\')">Ver</button></td>'+
     '</tr>';
   }).join(''));
   var total=lista.length, pages=Math.ceil(total/OS_PER_PAGE);
@@ -749,20 +1109,16 @@ function osRefresh() {
   S('os-pag',pagHtml);
 }
 
-function modalOsDetalhe(nro) {
+/* ── MODAL RESUMO OS (clique na linha) ── */
+function modalOsResumo(nro) {
   var os=_os.find(function(o){return o.nro_os===nro;});
   if(!os) return;
   var total=os.fat_pecas+os.fat_servico;
   var nfsVinc=_nfs.filter(function(n){return n.os_vinculada===nro;});
-  var itensRows=os.itens.map(function(it){
-    return '<tr><td><span class="badge '+(it.TIPO_ITEM==='P'?'b-accent':'b-ok')+'">'+H(it.TIPO_ITEM)+'</span></td>'+
-      '<td class="mono" style="font-size:11px">'+H(it.ITEM)+'</td><td style="font-size:11.5px">'+H(it.DESCRICAO)+'</td>'+
-      '<td>'+H(it.QUANTIDADE)+'</td><td class="mono">'+fmt(parseVal(it.VLR_ITEM))+'</td></tr>';
-  }).join('');
   var nfsHtml=nfsVinc.length
     ? nfsVinc.map(function(n){return '<div class="vinculo-chip">NF '+H(n.numero)+'</div>';}).join(' ')
     : '<span class="sem-vinculo-chip">Sem NF vinculada</span>';
-  modal('OS '+H(nro),
+  modal('Resumo OS '+H(nro),
     '<div class="info-row">'+
       '<div class="info-item"><div class="il">Data</div><div class="iv">'+fmtDate(os.data)+'</div></div>'+
       '<div class="info-item"><div class="il">Tipo</div><div class="iv">'+badgeTipoOs(os.tipo_os)+'</div></div>'+
@@ -775,67 +1131,270 @@ function modalOsDetalhe(nro) {
       '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Peças</div><div class="kpi-val c-accent" style="font-size:17px">'+fmt(os.fat_pecas)+'</div></div>'+
       '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Serviços</div><div class="kpi-val c-ok" style="font-size:17px">'+fmt(os.fat_servico)+'</div></div>'+
       '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Total</div><div class="kpi-val" style="font-size:17px">'+fmt(total)+'</div></div>'+
+    '</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>'+
+    '<button class="btn btn-primary btn-sm" id="btn-ver-os-det">Ver OS completa</button>'
+  );
+  // Listener para botão Ver OS completa
+  setTimeout(function(){
+    var btn = document.getElementById('btn-ver-os-det');
+    if(btn) btn.onclick = function(){ closeModal(); modalOsDetalhe(nro); };
+  }, 0);
+}
+
+/* ── MODAL OS COMPLETA com abas Ordem + Valorização ── */
+function modalOsDetalhe(nro) {
+  var os=_os.find(function(o){return o.nro_os===nro;});
+  if(!os) return;
+  var total=os.fat_pecas+os.fat_servico;
+  var nfsVinc=_nfs.filter(function(n){return n.os_vinculada===nro;});
+  // Separar peças e serviços
+  var itensPecas=os.itens.filter(function(it){return it.TIPO_ITEM==='P';});
+  var itensServ=os.itens.filter(function(it){return it.TIPO_ITEM!=='P';});
+  // Metadados do primeiro item
+  var meta=os.itens[0]||{};
+  var placa=meta.CONTATO||'';
+  var nroNota=meta.NRO_NOTA||'';
+  var serie=meta.SERIE_NOTA||'';
+  var dtaEmissao=meta.DTA_EMISSAO||'';
+  var nfsHtml=nfsVinc.length
+    ? nfsVinc.map(function(n){return '<div class="vinculo-chip">NF '+H(n.numero)+'</div>';}).join(' ')
+    : '<span class="sem-vinculo-chip">Sem NF vinculada</span>';
+
+  // ── DOCUMENTO ORDEM DE SERVIÇO ──
+  var docOs =
+    '<div style="font-family:Arial,sans-serif;font-size:11.5px;color:#111;max-width:760px">'+
+    // Cabeçalho
+    '<div style="border:2px solid #333;padding:10px 14px;margin-bottom:0">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'+
+        '<div>'+
+          '<div style="font-weight:700;font-size:13px">AUTOMEC COMERCIAL DE VEÍCULOS LTDA</div>'+
+          '<div style="font-size:10px;color:#555">PRESIDENTE VARGAS, 2471 — INDAIATUBA / SP</div>'+
+        '</div>'+
+        '<div style="text-align:right">'+
+          '<div style="font-size:10px">Data: '+new Date().toLocaleDateString('pt-BR')+'</div>'+
+        '</div>'+
+      '</div>'+
+      '<div style="background:#1a3a6e;color:#fff;text-align:center;padding:5px;font-weight:700;font-size:13px;margin-bottom:6px">'+
+        'ORDEM DE SERVIÇO — '+H(nro)+'&nbsp;&nbsp;&nbsp;CONSULTOR: '+H((os.mecanico||'').split('/')[0].trim())+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px">'+
+        '<div><span style="font-weight:600">Tipo:</span> '+badgeTipoOs(os.tipo_os)+'</div>'+
+        '<div><span style="font-weight:600">Depto:</span> '+H(os.secao||'')+'</div>'+
+        '<div><span style="font-weight:600">Data OS:</span> '+fmtDate(os.data)+'</div>'+
+      '</div>'+
     '</div>'+
-    '<div class="sec-hdr">Itens ('+os.itens.length+')</div>'+
-    '<div class="tbl-wrap"><table><thead><tr><th>Tp</th><th>Código</th><th>Descrição</th><th>Qtd</th><th>Valor</th></tr></thead><tbody>'+itensRows+'</tbody></table></div>',
+    // Dados cliente
+    '<div style="border:1px solid #999;border-top:none;padding:8px 14px;margin-bottom:0">'+
+      '<div style="font-weight:700;font-size:10px;text-transform:uppercase;color:#555;margin-bottom:4px">Dados do Cliente</div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">'+
+        '<div><span style="font-weight:600">Cliente:</span> '+H(os.cliente)+'</div>'+
+        '<div><span style="font-weight:600">Equipe:</span> '+H(os.equipe||'')+'</div>'+
+        '<div><span style="font-weight:600">Categoria:</span> '+H(os.categoria||'')+'</div>'+
+        '<div><span style="font-weight:600">NF emitida:</span> '+H(nroNota)+(serie?' / Série '+H(serie):'')+'</div>'+
+      '</div>'+
+    '</div>'+
+    // Serviços
+    (itensServ.length?
+    '<div style="border:1px solid #999;border-top:none;padding:8px 14px;margin-bottom:0">'+
+      '<div style="font-weight:700;font-size:10px;text-transform:uppercase;color:#555;margin-bottom:4px">Serviços</div>'+
+      '<table style="width:100%;font-size:11px;border-collapse:collapse">'+
+        '<tr style="background:#eee"><th style="padding:3px 6px;text-align:left;border:1px solid #ccc">Código</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:left">Descrição</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:right">Qtd</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:right">Valor</th></tr>'+
+        itensServ.map(function(it){
+          return '<tr><td style="padding:3px 6px;border:1px solid #ccc">'+H(it.ITEM)+'</td><td style="border:1px solid #ccc;padding:3px 6px">'+H(it.DESCRICAO)+'</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right">'+H(it.QUANTIDADE)+'</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(parseVal(it.VLR_ITEM))+'</td></tr>';
+        }).join('')+
+        '<tr style="background:#f5f5f5;font-weight:600"><td colspan="3" style="padding:3px 6px;border:1px solid #ccc;text-align:right">Total Serviços:</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(os.fat_servico)+'</td></tr>'+
+      '</table>'+
+    '</div>'
+    : '')+
+    // Assinatura
+    '<div style="border:1px solid #999;border-top:none;padding:10px 14px;display:flex;justify-content:space-between;margin-top:0">'+
+      '<div style="border-top:1px solid #333;width:220px;padding-top:4px;text-align:center;font-size:10px">Assinatura do Cliente</div>'+
+      '<div style="border-top:1px solid #333;width:220px;padding-top:4px;text-align:center;font-size:10px">Nome Legível / Telefone</div>'+
+      '<div style="border-top:1px solid #333;width:120px;padding-top:4px;text-align:center;font-size:10px">CPF</div>'+
+    '</div>'+
+    '</div>';
+
+  // ── DOCUMENTO VALORIZAÇÃO ──
+  var docVal =
+    '<div style="font-family:Arial,sans-serif;font-size:11.5px;color:#111;max-width:760px">'+
+    '<div style="border:2px solid #333;padding:10px 14px;margin-bottom:0">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
+        '<div>'+
+          '<div style="font-weight:700;font-size:12px">AUTOMEC COM. DE VEÍCULOS LTDA</div>'+
+          '<div style="font-size:10px;color:#555">Valorização da Ordem de Serviço</div>'+
+        '</div>'+
+        '<div style="text-align:right;font-size:10px">'+
+          '<div>Página: 1</div><div>Data: '+new Date().toLocaleDateString('pt-BR')+'</div>'+
+        '</div>'+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:10.5px;background:#f0f0f0;padding:6px;border-radius:4px">'+
+        '<div><strong>Nro. O.S.:</strong> '+H(nro)+'</div>'+
+        '<div><strong>Emissão:</strong> '+fmtDate(dtaEmissao)+'</div>'+
+        '<div><strong>Tipo:</strong> '+H(meta.TIPO_SERVICO||'')+'</div>'+
+        '<div><strong>Depto:</strong> '+H(os.secao||'')+'</div>'+
+        '<div><strong>Consultor:</strong> '+H((os.mecanico||'').split('/')[0].trim())+'</div>'+
+        '<div><strong>Categoria:</strong> '+H(os.categoria||'')+'</div>'+
+        '<div><strong>NF:</strong> '+H(nroNota)+'</div>'+
+        '<div><strong>Série:</strong> '+H(serie)+'</div>'+
+      '</div>'+
+      '<div style="margin-top:6px;font-size:10.5px">'+
+        '<strong>Cliente:</strong> '+H(os.cliente)+'&nbsp;&nbsp;&nbsp;'+
+        '<strong>Equipe:</strong> '+H(os.equipe||'')+'&nbsp;&nbsp;&nbsp;'+
+        '<strong>NFs vinculadas:</strong> '+nfsVinc.map(function(n){return 'NF '+n.numero;}).join(', ')+'&nbsp;'+
+      '</div>'+
+    '</div>'+
+    // Tabela itens
+    '<div style="border:1px solid #999;border-top:none">'+
+      '<table style="width:100%;font-size:10.5px;border-collapse:collapse">'+
+        '<thead><tr style="background:#ddd">'+
+          '<th style="padding:4px 6px;border:1px solid #bbb;text-align:left">Código</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">T</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">Descrição</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">GD</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Qtd</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Vl. Unit.</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">% Desc.</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Total Item</th>'+
+        '</tr></thead><tbody>'+
+        os.itens.map(function(it){
+          return '<tr>'+
+            '<td style="padding:3px 6px;border:1px solid #ddd;font-family:monospace;font-size:10px">'+H(it.ITEM)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:center"><span style="font-weight:600;color:'+(it.TIPO_ITEM==='P'?'#1d4ed8':'#16a34a')+'">'+H(it.TIPO_ITEM)+'</span></td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px">'+H(it.DESCRICAO)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:center">'+H(it.NRO_LANCAMENTO||'')+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right">'+H(it.QUANTIDADE)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(parseVal(it.VAL_UNITARIO))+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right">'+H(it.VAL_DESCONTO||'0')+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right;font-family:monospace;font-weight:600">'+fmt(parseVal(it.VLR_ITEM))+'</td>'+
+          '</tr>';
+        }).join('')+
+        '</tbody>'+
+        '<tfoot>'+
+          '<tr style="background:#f5f5f5"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:600">Total de Peças:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;color:#1d4ed8">'+fmt(os.fat_pecas)+'</td></tr>'+
+          '<tr style="background:#f5f5f5"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:600">Total de Serviços:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;color:#16a34a">'+fmt(os.fat_servico)+'</td></tr>'+
+          '<tr style="background:#e8f0fe"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:700;font-size:12px">Total Geral:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;font-size:13px">'+fmt(total)+'</td></tr>'+
+        '</tfoot>'+
+      '</table>'+
+    '</div>'+
+    '</div>';
+
+  // ── MONTAR MODAL COM ABAS ──
+  modal('OS '+H(nro)+' — '+H(os.cliente||''),
+    '<div class="tabs" style="margin-bottom:14px">'+
+      '<button class="tab-btn active" id="ostab-os" onclick="osTabSwitch(\'os\')">Ordem de Servico</button>'+
+      '<button class="tab-btn" id="ostab-val" onclick="osTabSwitch(\'val\')">Valorizacao</button>'+
+    '</div>'+
+    '<div id="ostab-os-content">'+docOs+'</div>'+
+    '<div id="ostab-val-content" style="display:none">'+docVal+'</div>',
     '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>',
-    'lg'
+    'xl'
   );
 }
 
+function osTabSwitch(tab) {
+  document.getElementById('ostab-os-content').style.display  = (tab==='os')?'':'none';
+  document.getElementById('ostab-val-content').style.display = (tab==='val')?'':'none';
+  document.getElementById('ostab-os').classList.toggle('active',  tab==='os');
+  document.getElementById('ostab-val').classList.toggle('active', tab==='val');
+}
+
 /* ════════════════ NFs ════════════════ */
-var _nfFiltro='todos';
+var _nfFiltroStatus = 'todos';
+var _nfFiltroMes = '';
 
 function renderNfs() {
+  dbg("renderNfs called nfs="+_nfs.length+" os="+_os.length);
+  var total = _nfs.length;
+  var nOk=0,nDiv=0,nSemOs=0,totalNf=0,totalDif=0;
+  _nfs.forEach(function(n){
+    totalNf+=(n.valor_total||0);
+    try {
+      var c=calcConfronto(n,_os);
+      if(c.status==='ok') nOk++;
+      else if(c.status==='diverge'){nDiv++;totalDif+=(c.dif_total||0);}
+      else nSemOs++;
+    } catch(e){ nSemOs++; }
+  });
+  var mesesSet={};
+  _nfs.forEach(function(n){ var m=(n.data||'').substring(3,10); if(m&&m.length===7) mesesSet[m]=true; });
+  var meses=Object.keys(mesesSet).sort(function(a,b){
+    var pa=a.split('/'),pb=b.split('/'); return (pa[1]+pa[0]).localeCompare(pb[1]+pb[0]);
+  });
+  var mesOptsHtml='<option value="">Todos os meses</option>';
+  meses.forEach(function(m){ mesOptsHtml+='<option value="'+m+'"'+(m===_nfFiltroMes?' selected':'')+'>'+m+'</option>'; });
+
+  function kpiBorder(st){ return _nfFiltroStatus===st?'border:2px solid var(--'+(st==='ok'?'ok':st==='diverge'?'danger':st==='sem_os'?'warn':'accent')+')'+'':''; }
+
   S('page-nfs',
     '<div class="ph ph-row">'+
-      '<div><h1>Notas Fiscais</h1><p>'+_nfs.length+' NFs importadas via PDF</p></div>'+
-      '<button class="btn btn-primary btn-sm" onclick="showPage(\'importacao\')">'+
-        '<svg viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>Importar PDF'+
-      '</button>'+
+      '<div><h1>Notas Fiscais</h1><p>'+total+' NFs importadas</p></div>'+
+      '<button id="nf-btn-imp" class="btn btn-primary btn-sm">Importar PDF</button>'+
     '</div>'+
-    (_nfs.length===0
-      ? '<div class="card"><div class="empty"><svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg><p>Nenhuma NF importada. Vá em <a href="#" onclick="showPage(\'importacao\');return false">Importação</a>.</p></div></div>'
+    (total===0
+      ? '<div class="card"><div class="empty"><p>Nenhuma NF. <button id="nf-lnk-imp" class="btn btn-ghost btn-sm">Ir para Importacao</button></p></div></div>'
       :
-        '<div class="chips">'+
-          '<span class="chip active" id="nfchip-todos" onclick="nfSetFiltro(\'todos\')">Todas ('+_nfs.length+')</span>'+
-          '<span class="chip" id="nfchip-diverge" onclick="nfSetFiltro(\'diverge\')">Divergentes</span>'+
-          '<span class="chip" id="nfchip-sem_os" onclick="nfSetFiltro(\'sem_os\')">Sem OS</span>'+
-          '<span class="chip" id="nfchip-ok" onclick="nfSetFiltro(\'ok\')">OK</span>'+
+        '<div id="nf-kpi-area" class="kpi-grid" style="margin-bottom:18px">'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('todos')+'" data-nfs="todos"><div class="kpi-lbl">Total NFs</div><div class="kpi-val c-accent">'+total+'</div><div class="kpi-sub">'+fmt(totalNf)+'</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('ok')+'" data-nfs="ok"><div class="kpi-lbl">OK</div><div class="kpi-val c-ok">'+nOk+'</div><div class="kpi-sub">'+(total>0?Math.round(nOk/total*100):0)+'% conferidas</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('diverge')+'" data-nfs="diverge"><div class="kpi-lbl">Divergentes</div><div class="kpi-val c-danger">'+nDiv+'</div><div class="kpi-sub">'+fmt(Math.abs(totalDif))+' dif.</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('sem_os')+'" data-nfs="sem_os"><div class="kpi-lbl">Sem OS</div><div class="kpi-val c-warn">'+nSemOs+'</div><div class="kpi-sub">vincular manualmente</div></div>'+
+        '</div>'+
+        '<div class="toolbar" style="margin-bottom:14px">'+
+          '<select id="nf-mes-sel" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;">'+mesOptsHtml+'</select>'+
+          '<div class="search-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'+
+          '<input type="text" id="nf-q" placeholder="NF, placa, emitente..."></div>'+
         '</div>'+
         '<div class="card" style="padding:0"><div class="tbl-wrap"><table>'+
-          '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>MO</th><th>Peças</th><th>Total</th><th>OS Vinc.</th><th>Status</th></tr></thead>'+
+          '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>Modelo</th><th>MO</th><th>Pecas</th><th>Total</th><th>OS Vinc.</th><th>Status</th></tr></thead>'+
           '<tbody id="nf-tbody"></tbody>'+
         '</table></div></div>'
     )
   );
-  if (_nfs.length>0) nfRenderRows();
+  // Attach events after DOM is ready
+  var e1=document.getElementById('nf-btn-imp'); if(e1) e1.onclick=function(){showPage('importacao');};
+  var e2=document.getElementById('nf-lnk-imp'); if(e2) e2.onclick=function(){showPage('importacao');};
+  var e3=document.getElementById('nf-mes-sel'); if(e3) e3.onchange=function(){nfSetMes(this.value);};
+  var e4=document.getElementById('nf-q'); if(e4) e4.oninput=function(){nfRenderRows();};
+  var e5=document.getElementById('nf-kpi-area');
+  if(e5) e5.onclick=function(ev){
+    var card=ev.target.closest('[data-nfs]');
+    if(card) nfSetStatus(card.getAttribute('data-nfs'));
+  };
+  if(total>0) nfRenderRows();
 }
 
-function nfSetFiltro(f) {
-  _nfFiltro=f;
-  ['todos','diverge','sem_os','ok'].forEach(function(k){
-    var el=document.getElementById('nfchip-'+k);
-    if(el) el.classList.toggle('active',k===f);
-  });
-  nfRenderRows();
-}
+function nfSetStatus(status) { _nfFiltroStatus=status; renderNfs(); }
+function nfSetMes(m) { _nfFiltroMes=m; nfRenderRows(); }
 
 function nfRenderRows() {
-  var confrontos=_nfs.map(function(n,i){return {c:calcConfronto(n,_os),idx:i};});
-  var filtrados=confrontos.filter(function(x){
-    return _nfFiltro==='todos'||x.c.status===_nfFiltro;
+  var q = ((document.getElementById('nf-q')||{}).value||'').toLowerCase();
+  var confrontos = _nfs.map(function(n,i){ return {c:calcConfronto(n,_os),idx:i,nf:n}; });
+  var filtrados = confrontos.filter(function(x){
+    var n=x.nf, mes=(n.data||'').substring(3,10);
+    return (!_nfFiltroMes||mes===_nfFiltroMes) &&
+      (_nfFiltroStatus==='todos'||x.c.status===_nfFiltroStatus) &&
+      (!q||(n.numero||'').toLowerCase().indexOf(q)>=0||
+          (n.placa||'').toLowerCase().indexOf(q)>=0||
+          (n.nome_emitente||'').toLowerCase().indexOf(q)>=0||
+          (n.modelo_veiculo||'').toLowerCase().indexOf(q)>=0);
   });
-  if (!filtrados.length){ S('nf-tbody','<tr><td colspan="9"><div class="empty"><p>Nenhuma NF neste filtro.</p></div></td></tr>'); return; }
+  if (!filtrados.length) {
+    S('nf-tbody','<tr><td colspan="10"><div class="empty"><p>Nenhuma NF neste filtro.</p></div></td></tr>');
+    return;
+  }
   S('nf-tbody', filtrados.map(function(x){
-    var c=x.c, nf=c.nf, idx=x.idx;
+    var c=x.c, nf=x.nf, idx=x.idx;
     var rowCls=c.status==='ok'?'row-border-ok':c.status==='diverge'?'row-border-danger':'row-border-warn';
-    var vincHtml=c.os?('<span class="vinculo-chip" style="cursor:pointer" onclick="modalOsDetalhe(\''+H(c.os.nro_os)+'\')">'+H(c.os.nro_os)+'</span>'):'<span class="sem-vinculo-chip">—</span>';
+    var vincHtml=c.os
+      ? '<span class="vinculo-chip" style="cursor:pointer" onclick="event.stopPropagation();modalOsResumo(\''+H(c.os.nro_os)+'\')">' +H(c.os.nro_os)+'</span>'
+      : '<span class="sem-vinculo-chip">--</span>';
     return '<tr class="'+rowCls+' nf-row-click" onclick="modalNfDetalhe('+idx+')" title="Clique para ver detalhes e PDF">'+
       '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
-      '<td>'+H(nf.data)+'</td>'+
-      '<td style="font-size:11.5px;max-width:150px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
-      '<td><span class="placa">'+H(nf.placa||'—')+'</span></td>'+
+      '<td style="white-space:nowrap">'+H(nf.data)+'</td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px;max-width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.modelo_veiculo||'--')+'</td>'+
       '<td class="mono">'+fmt(nf.valor_mo)+'</td>'+
       '<td class="mono">'+fmt(nf.valor_pecas)+'</td>'+
       '<td class="mono" style="font-weight:600">'+fmt(nf.valor_total)+'</td>'+
@@ -850,8 +1409,7 @@ function modalNfDetalhe(idx) {
   if(!nf) return;
   var c=calcConfronto(nf,_os);
 
-  // Montar select de OS de funilaria para vínculo manual
-  var osOpts='<option value="">— sem vínculo —</option>';
+  var osOpts='<option value="">-- sem vinculo --</option>';
   _os.filter(function(o){return o.secao==='FUNILARIA';}).forEach(function(o){
     var sel=(nf.os_vinculada===o.nro_os)?'selected':'';
     var total=fmt(o.fat_pecas+o.fat_servico);
@@ -878,21 +1436,42 @@ function modalNfDetalhe(idx) {
       '</div>';
   }
 
-  // Área de PDF
-  var pdfHtml='';
+  // PDF viewer
+  var ocrHtml = '';
+  if (nf.ocr_texto && nf.ocr_texto.length > 10) {
+    ocrHtml =
+      '<div class="sec-hdr" style="margin-top:14px">Texto extraido pelo OCR</div>'+
+      '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;'+
+           'padding:10px 14px;font-family:var(--mono);font-size:11px;max-height:200px;'+
+           'overflow-y:auto;white-space:pre-wrap;color:var(--txt2);line-height:1.5">'+
+        H(nf.ocr_texto)+
+      '</div>';
+  }
+  var pdfHtml = '<div class="sec-hdr" style="margin-top:14px">Visualizacao da Nota Fiscal</div>';
   if (nf.pdfUrl) {
-    pdfHtml='<div class="sec-hdr" style="margin-top:14px">PDF da Nota Fiscal</div>'+
-      '<iframe class="pdf-viewer" src="'+nf.pdfUrl+'"></iframe>';
+    pdfHtml +=
+      '<div style="margin-bottom:8px;display:flex;gap:8px;align-items:center">'+
+        '<a href="'+nf.pdfUrl+'" target="_blank" class="btn btn-primary btn-sm">Abrir PDF em nova aba</a>'+
+        '<button class="btn btn-ghost btn-sm" onclick="nfTogglePdf('+idx+')">Mostrar/Ocultar PDF</button>'+
+        '<span style="font-size:11px;color:var(--txt3)">'+H(nf.arquivo)+'</span>'+
+      '</div>'+
+      '<div id="nf-pdf-wrap-'+idx+'" style="display:none">'+
+        '<div id="nf-pdf-canvas-'+idx+'" style="width:100%;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#f0f0f0;text-align:center;min-height:80px">'+
+          '<div class="loading-c"><div class="spinner"></div> Clique em Mostrar/Ocultar para carregar</div>'+
+        '</div>'+
+      '</div>';
   } else {
-    pdfHtml='<div class="alert-box alert-info" style="margin-top:12px">PDF não disponível — reimporte o arquivo para visualizar.</div>';
+    pdfHtml += '<div class="alert-box alert-info">PDF nao disponivel nesta sessao. Reimporte o arquivo para visualizar.</div>';
   }
 
   modal('NF '+H(nf.numero)+' — '+H(nf.nome_emitente),
     '<div class="info-row">'+
-      '<div class="info-item"><div class="il">Número / Série</div><div class="iv mono">'+H(nf.numero)+'/'+H(nf.serie)+'</div></div>'+
+      '<div class="info-item"><div class="il">Numero / Serie</div><div class="iv mono">'+H(nf.numero)+'/'+H(nf.serie)+'</div></div>'+
       '<div class="info-item"><div class="il">Data</div><div class="iv">'+H(nf.data)+'</div></div>'+
-      '<div class="info-item"><div class="il">Placa</div><div class="iv"><span class="placa">'+H(nf.placa||'—')+'</span></div></div>'+
-      '<div class="info-item"><div class="il">Arquivo</div><div class="iv" style="font-size:11px;color:var(--txt2)">'+H(nf.arquivo)+'</div></div>'+
+      '<div class="info-item"><div class="il">Placa</div><div class="iv"><span class="placa">'+H(nf.placa||'--')+'</span></div></div>'+
+      '<div class="info-item"><div class="il">Modelo / Veiculo</div><div class="iv" style="font-size:12px">'+H(nf.modelo_veiculo||'--')+'</div></div>'+
+      '<div class="info-item"><div class="il">Emitente</div><div class="iv" style="font-size:11.5px">'+H(nf.nome_emitente)+'</div></div>'+
+      '<div class="info-item"><div class="il">CNPJ Emitente</div><div class="iv mono" style="font-size:11px">'+H(nf.cnpj_emitente||'--')+'</div></div>'+
     '</div>'+
     '<div class="f3" style="margin-bottom:14px">'+
       '<div class="kpi" style="padding:12px"><div class="kpi-lbl">MO (NF)</div><div class="kpi-val c-ok" style="font-size:16px">'+fmt(nf.valor_mo)+'</div></div>'+
@@ -919,77 +1498,265 @@ function modalNfDetalhe(idx) {
   );
 }
 
+function nfTogglePdf(idx) {
+  var nf = _nfs[idx];
+  if (!nf || !nf.pdfUrl) return;
+  var wrap = document.getElementById('nf-pdf-wrap-'+idx);
+  var container = document.getElementById('nf-pdf-canvas-'+idx);
+  if (!wrap) return;
+
+  if (wrap.style.display === 'none') {
+    wrap.style.display = 'block';
+    // Renderizar apenas na primeira vez
+    if (container && container.children.length <= 1 && container.querySelector('.spinner')) {
+      if (typeof pdfjsLib === 'undefined') {
+        container.innerHTML = '<div style="padding:16px;color:var(--txt2)">PDF.js nao disponivel. <a href="'+nf.pdfUrl+'" target="_blank">Abrir PDF</a></div>';
+        return;
+      }
+      fetch(nf.pdfUrl).then(function(r){ return r.arrayBuffer(); })
+      .then(function(buf){
+        return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise;
+      }).then(function(pdf){
+        return pdf.getPage(1);
+      }).then(function(page){
+        var vp = page.getViewport({scale: 1.4});
+        var canvas = document.createElement('canvas');
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        canvas.style.maxWidth = '100%';
+        canvas.style.cursor = 'zoom-in';
+        canvas.title = 'Clique para abrir em nova aba';
+        canvas.onclick = function(){ window.open(nf.pdfUrl,'_blank'); };
+        var ctx = canvas.getContext('2d');
+        return page.render({canvasContext:ctx, viewport:vp}).promise.then(function(){
+          if (container) { container.innerHTML = ''; container.appendChild(canvas); }
+        });
+      }).catch(function(e){
+        if (container) container.innerHTML =
+          '<div style="padding:16px;color:var(--txt2)">Erro: '+e.message+
+          '. <a href="'+nf.pdfUrl+'" target="_blank">Abrir em nova aba</a></div>';
+      });
+    }
+  } else {
+    wrap.style.display = 'none';
+  }
+}
+
 function vincularNfOs(idx) {
   var sel=document.getElementById('nf-os-sel-'+idx);
   if (!sel) return;
   _nfs[idx].os_vinculada=sel.value||null;
+  dbAtualizarVinculo(_nfs[idx]).catch(function(e){ console.warn('Erro vincular:', e); });
   toast(sel.value?'OS '+sel.value+' vinculada!':'Vínculo removido.', sel.value?'ok':'warn');
-  // Recarregar modal
   closeModal();
   setTimeout(function(){ modalNfDetalhe(idx); },100);
 }
 
 function removerNf(idx) {
   if (!confirm('Remover esta NF?')) return;
-  if (_nfs[idx].pdfUrl) URL.revokeObjectURL(_nfs[idx].pdfUrl);
+  var nf = _nfs[idx];
+  if (nf.pdfUrl) URL.revokeObjectURL(nf.pdfUrl);
+  dbRemoverNf(nf).catch(function(e){ console.warn('Erro remover NF:', e); });
   _nfs.splice(idx,1);
   closeModal();
   toast('NF removida.','warn');
   renderNfs();
 }
 
-/* ════════════════ CONFRONTO ════════════════ */
-function renderConfronto() {
-  if (_nfs.length===0||_os.length===0) {
-    S('page-confronto',
-      '<div class="ph"><h1>Confronto NF × OS</h1><p>Cruzamento entre notas fiscais e ordens de serviço</p></div>'+
-      '<div class="card"><div class="empty"><svg viewBox="0 0 24 24"><path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg><p>Importe OS (TXT) e NFs (PDF) para iniciar. <a href="#" onclick="showPage(\'importacao\');return false">Ir para Importação</a></p></div></div>'
-    );
-    return;
-  }
-  var confrontos=_nfs.map(function(n,i){return {c:calcConfronto(n,_os),idx:i};});
-  var ok=confrontos.filter(function(x){return x.c.status==='ok';}).length;
-  var div=confrontos.filter(function(x){return x.c.status==='diverge';}).length;
-  var pend=confrontos.filter(function(x){return x.c.status==='sem_os'||x.c.status==='sem_regra';}).length;
-  var totalDif=confrontos.reduce(function(a,x){return a+(x.c.dif_total||0);},0);
+/* ════════════════ MÓDULOS DE SEÇÃO ════════════════ */
+var _modPag = {};
 
-  S('page-confronto',
-    '<div class="ph"><h1>Confronto NF × OS</h1><p>'+_nfs.length+' notas cruzadas com '+_os.length+' OS</p></div>'+
-    '<div class="kpi-grid">'+
-      '<div class="kpi"><div class="kpi-lbl">OK</div><div class="kpi-val c-ok">'+ok+'</div></div>'+
-      '<div class="kpi"><div class="kpi-lbl">Divergentes</div><div class="kpi-val c-danger">'+div+'</div></div>'+
-      '<div class="kpi"><div class="kpi-lbl">Pendentes</div><div class="kpi-val c-warn">'+pend+'</div></div>'+
-      '<div class="kpi"><div class="kpi-lbl">Diferença acumulada</div><div class="kpi-val '+(Math.abs(totalDif)<0.1?'c-ok':totalDif>0?'c-danger':'c-warn')+'" style="font-size:17px">'+fmt(totalDif)+'</div></div>'+
+function renderModulo(modId) {
+  var mod = MODULOS_DEF.find(function(m){return m.id===modId;});
+  if (!mod) return;
+
+  var secoes = mod.secoes;
+  var osSecao = _os.filter(function(o){
+    return secoes.some(function(s){ return (o.secao||'').toUpperCase()===s.toUpperCase(); });
+  });
+
+  // KPIs
+  var total   = osSecao.length;
+  var fatPc   = osSecao.reduce(function(a,o){return a+o.fat_pecas;},0);
+  var fatMo   = osSecao.reduce(function(a,o){return a+o.fat_servico;},0);
+  var fatTot  = fatPc+fatMo;
+
+  var tiposMap={};
+  osSecao.forEach(function(o){
+    var t=o.tipo_os||'?';
+    if(!tiposMap[t]) tiposMap[t]={count:0,fat:0};
+    tiposMap[t].count++; tiposMap[t].fat+=o.fat_pecas+o.fat_servico;
+  });
+
+  // Filtro de tipo ativo
+  if (!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  var filtro = _modPag[modId];
+
+  var tipoOpts='<option value="">Todos os tipos</option>';
+  Object.keys(tiposMap).sort().forEach(function(t){
+    tipoOpts+='<option value="'+t+'"'+(filtro.tipo===t?' selected':'')+'>'+({E:'Externa',I:'Interna',G:'Garantia',R:'Revisao'}[t]||t)+' ('+tiposMap[t].count+')</option>';
+  });
+
+  S('page-'+modId,
+    '<div class="ph ph-row">'+
+      '<div><h1>'+mod.label+'</h1><p>'+total+' OS neste modulo</p></div>'+
+      (total===0 && _os.length===0?'<span class="badge b-warn">Importe OS primeiro</span>':'')  +
     '</div>'+
-    '<div class="alert-box alert-info" style="margin-bottom:14px">'+
-      '<strong>Como funciona o cruzamento:</strong> O sistema tenta localizar a OS de Funilaria correspondente à NF pela placa do veículo ou valor esperado. Caso não encontre automaticamente, clique na NF para vincular manualmente.'+
+
+    '<div class="kpi-grid" style="margin-bottom:18px">'+
+      '<div class="kpi"><div class="kpi-lbl">Total OS</div><div class="kpi-val c-accent">'+total+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Pecas</div><div class="kpi-val c-accent" style="font-size:17px">'+fmt(fatPc)+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Servicos</div><div class="kpi-val c-ok" style="font-size:17px">'+fmt(fatMo)+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Total Geral</div><div class="kpi-val" style="font-size:17px">'+fmt(fatTot)+'</div></div>'+
     '</div>'+
+
+    '<div class="toolbar" style="margin-bottom:14px">'+
+      '<div class="search-box">'+
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'+
+        '<input type="text" id="mod-q-'+modId+'" placeholder="OS, cliente, mecanico..." value="'+H(filtro.q)+'" oninput="modSetQ(\''+modId+'\',this.value)">'+
+      '</div>'+
+      '<select id="mod-tipo-'+modId+'" onchange="modSetTipo(\''+modId+'\',this.value)" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;">'+tipoOpts+'</select>'+
+    '</div>'+
+
     '<div class="card" style="padding:0">'+
       '<div class="tbl-wrap"><table>'+
-        '<thead><tr><th>NF</th><th>Placa</th><th>Emitente</th><th>OS Vinc.</th><th>Valor NF</th><th>Esperado</th><th>Diferença</th><th>Status</th><th></th></tr></thead>'+
-        '<tbody>'+
-        confrontos.map(function(x){
-          var c=x.c, nf=c.nf, idx=x.idx;
-          var rowCls=c.status==='ok'?'row-border-ok':c.status==='diverge'?'row-border-danger':'row-border-warn';
-          var osHtml=c.os?('<span style="color:var(--accent);font-size:11.5px;font-weight:600">'+H(c.os.nro_os)+'</span>'):'<button class="btn btn-ghost btn-xs" onclick="modalNfDetalhe('+idx+')">Vincular</button>';
-          var difHtml=c.dif_total!==undefined?('<span class="mono '+(Math.abs(c.dif_total)<0.1?'c-ok':c.dif_total>0?'c-danger':'c-warn')+'">'+(c.dif_total>0.05?'+ ':'')+fmt(c.dif_total)+'</span>'):'<span style="color:var(--txt3)">—</span>';
-          var espHtml=c.esperado_total!==undefined?('<span class="mono">'+fmt(c.esperado_total)+'</span>'):'<span style="color:var(--txt3)">—</span>';
-          return '<tr class="'+rowCls+'">'+
-            '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
-            '<td><span class="placa">'+H(nf.placa||'—')+'</span></td>'+
-            '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
-            '<td>'+osHtml+'</td>'+
-            '<td class="mono">'+fmt(nf.valor_total)+'</td>'+
-            '<td>'+espHtml+'</td>'+
-            '<td>'+difHtml+'</td>'+
-            '<td>'+badgeStatus(c.status)+'</td>'+
-            '<td><button class="btn btn-ghost btn-xs" onclick="modalNfDetalhe('+idx+')">Detalhe</button></td>'+
-          '</tr>';
-        }).join('')+
-        '</tbody>'+
+        '<thead><tr><th>OS</th><th>Data</th><th>Tipo</th><th>Cliente</th><th>Mecanico</th><th>Pecas</th><th>Servicos</th><th>Total</th><th></th></tr></thead>'+
+        '<tbody id="mod-tbody-'+modId+'"></tbody>'+
       '</table></div>'+
+      '<div id="mod-pag-'+modId+'" style="padding:10px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--txt2)"></div>'+
     '</div>'
   );
+  modRefresh(modId);
+}
+
+function modSetPag(modId, p) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].pag=p;
+  modRefresh(modId);
+}
+
+function modSetTipo(modId, val) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].tipo=val;
+  _modPag[modId].pag=0;
+  modRefresh(modId);
+}
+
+function modSetQ(modId, val) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].q=val;
+  modRefresh(modId);
+}
+
+function modRefresh(modId) {
+  var mod   = MODULOS_DEF.find(function(m){return m.id===modId;});
+  var filtro = _modPag[modId]||{tipo:'',q:'',pag:0};
+  var secoes = mod.secoes;
+
+  var lista = _os.filter(function(o){
+    return secoes.some(function(s){return (o.secao||'').toUpperCase()===s.toUpperCase();}) &&
+      (!filtro.tipo || o.tipo_os===filtro.tipo) &&
+      (!filtro.q || o.nro_os.indexOf(filtro.q)>=0 ||
+       (o.cliente||'').toLowerCase().indexOf(filtro.q.toLowerCase())>=0 ||
+       (o.mecanico||'').toLowerCase().indexOf(filtro.q.toLowerCase())>=0);
+  });
+
+  if (!lista.length) {
+    S('mod-tbody-'+modId,'<tr><td colspan="9"><div class="empty"><p>Nenhuma OS neste filtro.</p></div></td></tr>');
+    S('mod-pag-'+modId,'');
+    return;
+  }
+
+  var PER=100, pag=filtro.pag||0, start=pag*PER;
+  if (start>=lista.length) { pag=0; start=0; _modPag[modId].pag=0; }
+  var pagina = lista.slice(start, start+PER);
+
+  S('mod-tbody-'+modId, pagina.map(function(o){
+    var total=o.fat_pecas+o.fat_servico;
+    return '<tr style="cursor:pointer" onclick=\"modalOsResumo(\''+H(o.nro_os)+'\')\"">'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(o.nro_os)+'</span></td>'+
+      '<td style="white-space:nowrap">'+fmtDate(o.data)+'</td>'+
+      '<td>'+badgeTipoOs(o.tipo_os)+'</td>'+
+      '<td style="font-size:12px;max-width:180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(o.cliente)+'</td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H((o.mecanico||'').split('/')[0].trim())+'</td>'+
+      '<td class="mono '+(o.fat_pecas>0?'c-accent':'')+'">'+fmt(o.fat_pecas)+'</td>'+
+      '<td class="mono '+(o.fat_servico>0?'c-ok':'')+'">'+fmt(o.fat_servico)+'</td>'+
+      '<td class="mono" style="font-weight:600">'+fmt(total)+'</td>'+
+      '<td><button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();modalOsDetalhe(\''+H(o.nro_os)+'\')">OS/Val</button></td>'+
+    '</tr>';
+  }).join(''));
+
+  var total2=lista.length, pages=Math.ceil(total2/PER);
+  var pagHtml='<span>'+(start+1)+'-'+Math.min(start+PER,total2)+' de '+total2+'</span>';
+  if(pages>1){
+    pagHtml+='<span style="margin-left:10px">';
+    for(var i=0;i<Math.min(pages,8);i++){
+      pagHtml+='<button class="btn btn-ghost btn-xs'+(i===pag?' active':'')+'" style="margin-left:3px" onclick="modSetPag(\''+modId+'\','+i+')">'+(i+1)+'</button>';
+    }
+    pagHtml+='</span>';
+  }
+  S('mod-pag-'+modId, pagHtml);
+}
+
+/* ════════════════ CONFRONTO ════════════════ */
+function renderConfronto() {
+  dbg("renderConfronto called nfs="+_nfs.length+" os="+_os.length);
+  if (_nfs.length===0||_os.length===0) {
+    S('page-confronto',
+      '<div class="ph"><h1>Confronto NF x OS</h1><p>Cruzamento entre notas fiscais e ordens de servico</p></div>'+
+      '<div class="card"><div class="empty"><p>Importe OS (TXT) e NFs (PDF) para iniciar. <button id="conf-btn-imp" class="btn btn-ghost btn-sm">Ir para Importacao</button></p></div></div>'
+    );
+    var e=document.getElementById('conf-btn-imp'); if(e) e.onclick=function(){showPage('importacao');};
+    return;
+  }
+  var ok=0,divN=0,pend=0,totalDif=0;
+  var confrontos=_nfs.map(function(n,i){
+    try{ var c=calcConfronto(n,_os); return {c:c,idx:i,nf:n}; }
+    catch(e){ return {c:{status:'sem_os',dif_total:0,nf:n},idx:i,nf:n}; }
+  });
+  confrontos.forEach(function(x){
+    if(x.c.status==='ok') ok++;
+    else if(x.c.status==='diverge'){divN++;totalDif+=(x.c.dif_total||0);}
+    else pend++;
+  });
+  var rows=confrontos.map(function(x){
+    var c=x.c, nf=x.nf, idx=x.idx;
+    var rowCls=c.status==='ok'?'row-border-ok':c.status==='diverge'?'row-border-danger':'row-border-warn';
+    var osHtml=c.os?('<span class="vinculo-chip">'+H(c.os.nro_os)+'</span>'):'<span class="sem-vinculo-chip">--</span>';
+    var difHtml=c.dif_total!==undefined?('<span class="mono '+(Math.abs(c.dif_total)<0.1?'c-ok':c.dif_total>0?'c-danger':'c-warn')+'">'+(c.dif_total>0?'+ ':'')+fmt(c.dif_total)+'</span>'):'<span style="color:var(--txt3)">--</span>';
+    var espHtml=c.esperado_total!==undefined?('<span class="mono">'+fmt(c.esperado_total)+'</span>'):'<span style="color:var(--txt3)">--</span>';
+    return '<tr class="'+rowCls+'" data-idx="'+idx+'" style="cursor:pointer">'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
+      '<td>'+osHtml+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_total)+'</td>'+
+      '<td>'+espHtml+'</td>'+
+      '<td>'+difHtml+'</td>'+
+      '<td>'+badgeStatus(c.status)+'</td>'+
+      '<td><button class="btn btn-ghost btn-xs" data-detail="'+idx+'">Detalhe</button></td>'+
+    '</tr>';
+  }).join('');
+  S('page-confronto',
+    '<div class="ph"><h1>Confronto NF x OS</h1><p>'+_nfs.length+' notas cruzadas com '+_os.length+' OS</p></div>'+
+    '<div class="kpi-grid">'+
+      '<div class="kpi"><div class="kpi-lbl">OK</div><div class="kpi-val c-ok">'+ok+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Divergentes</div><div class="kpi-val c-danger">'+divN+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Pendentes</div><div class="kpi-val c-warn">'+pend+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Diferenca total</div><div class="kpi-val '+(Math.abs(totalDif)<0.1?'c-ok':totalDif>0?'c-danger':'c-warn')+'" style="font-size:17px">'+fmt(totalDif)+'</div></div>'+
+    '</div>'+
+    '<div class="card" style="padding:0"><div class="tbl-wrap"><table id="conf-table">'+
+      '<thead><tr><th>NF</th><th>Placa</th><th>Emitente</th><th>OS Vinc.</th><th>Valor NF</th><th>Esperado</th><th>Diferenca</th><th>Status</th><th></th></tr></thead>'+
+      '<tbody>'+rows+'</tbody>'+
+    '</table></div></div>'
+  );
+  var tbl=document.getElementById('conf-table');
+  if(tbl) tbl.onclick=function(ev){
+    var btn=ev.target.closest('[data-detail]');
+    var row=ev.target.closest('[data-idx]');
+    if(btn) modalNfDetalhe(parseInt(btn.getAttribute('data-detail')));
+    else if(row) modalNfDetalhe(parseInt(row.getAttribute('data-idx')));
+  };
 }
 
 /* ════════════════ IMPORTAÇÃO ════════════════ */
@@ -999,15 +1766,16 @@ function renderImportacao() {
   S('page-importacao',
     '<div class="ph"><h1>Importação</h1><p>Importe relatórios de OS (TXT) e notas fiscais (PDF)</p></div>'+
     '<div class="tabs">'+
-      '<button class="tab-btn'+((_impTab==='os')?' active':'')+'" onclick="impTab(\'os\')">Relatório OS (TXT)</button>'+
-      '<button class="tab-btn'+((_impTab==='nf')?' active':'')+'" onclick="impTab(\'nf\')">Notas Fiscais (PDF)</button>'+
+      '<button class="tab-btn" onclick="impTab(\'os\')">OS (TXT)</button>'+
+      '<button class="tab-btn" onclick="impTab(\'nf\')">NFs (PDF)</button>'+
+      '<button class="tab-btn" onclick="impTab(\'analise\')">Analise do Banco</button>'+
     '</div>'+
     '<div id="imp-content"></div>'
   );
   renderImpContent();
 }
 
-function impTab(t){ _impTab=t; document.querySelectorAll('.tab-btn').forEach(function(b,i){b.classList.toggle('active',(i===0&&t==='os')||(i===1&&t==='nf'));}); renderImpContent(); }
+function impTab(t){ _impTab=t; document.querySelectorAll('.tab-btn').forEach(function(b,i){b.classList.toggle('active',(i===0&&t==='os')||(i===1&&t==='nf')||(i===2&&t==='analise'));}); renderImpContent(); }
 
 function renderImpContent() {
   if (_impTab==='os') {
@@ -1031,6 +1799,9 @@ function renderImpContent() {
         )+
       '</div>'
     );
+  } else if (_impTab==='analise') {
+    renderImpAnalise();
+    return;
   } else {
     S('imp-content',
       '<div class="card">'+
@@ -1076,188 +1847,644 @@ function processOsTxt(file) {
     _osRows=_osRows.concat(rows);
     _os=agruparOs(_osRows);
     var funil=_os.filter(function(o){return o.secao==='FUNILARIA';}).length;
-    S('imp-os-result',
-      '<div class="alert-box alert-ok">'+
-        '<strong>Importado!</strong> '+rows.length+' linhas → <strong>'+_os.length+' OS</strong> agrupadas ('+funil+' de Funilaria)'+
-      '</div>'
-    );
-    renderImpContent();
-    toast(_os.length+' OS carregadas!');
+    S('imp-os-result','<div class="loading-c"><div class="spinner"></div> Salvando '+rows.length+' linhas no banco...</div>');
+    dbSalvarOsLinhas(rows, file.name).then(function() {
+      S('imp-os-result',
+        '<div class="alert-box alert-ok">'+
+          '<strong>Importado e salvo!</strong> '+rows.length+' linhas -> <strong>'+_os.length+' OS</strong> agrupadas ('+funil+' de Funilaria)'+
+        '</div>'
+      );
+      renderImpContent();
+      toast(_os.length+' OS salvas no Supabase!');
+    }).catch(function(err) {
+      console.error('Erro ao salvar OS:', err);
+      S('imp-os-result','<div class="alert-box alert-ok"><strong>Importado localmente</strong> (erro ao salvar no banco: '+err.message+')</div>');
+      renderImpContent();
+      toast('OS carregadas (sem persistência).','warn');
+    });
   };
   reader.readAsText(file,'latin1');
 }
 
 function processNfPdfs(files) {
-  var pdfs=files.filter(function(f){return f.name.toLowerCase().endsWith('.pdf');});
-  if (!pdfs.length){toast('Selecione PDFs.','warn');return;}
-  S('imp-nf-result','<div class="loading-c"><div class="spinner"></div> Lendo '+pdfs.length+' PDF(s)...</div>');
-  var processados=[], pending=pdfs.length;
-  pdfs.forEach(function(file){
-    var reader=new FileReader();
-    reader.onload=function(e){
-      var texto=extrairTextoPdf(e.target.result);
-      var nf=parseNfPdf(texto,file.name);
-      // Criar URL para visualização do PDF
-      var blob=new Blob([e.target.result],{type:'application/pdf'});
-      nf.pdfUrl=URL.createObjectURL(blob);
-      processados.push(nf);
-      pending--;
-      if(pending===0) finalizarNfs(processados);
+  var pdfs = files.filter(function(f){ return f.name.toLowerCase().endsWith('.pdf'); });
+  if (!pdfs.length) { toast('Selecione PDFs.','warn'); return; }
+
+  var jaExist = _nfs.map(function(n){ return n.arquivo; });
+  var novas   = pdfs.filter(function(f){ return jaExist.indexOf(f.name) < 0; });
+  var dup     = pdfs.length - novas.length;
+  if (!novas.length) { toast('Todos ja foram importados.','warn'); return; }
+  if (dup > 0) toast(dup + ' duplicado(s) ignorado(s).','warn');
+
+  if (typeof pdfjsLib === 'undefined') {
+    toast('PDF.js nao carregou. Verifique a conexao.','danger'); return;
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+
+  var total = novas.length, processados = [], pending = total;
+
+  novas.forEach(function(file, idx) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var buf = e.target.result;
+      var pdfUrl = URL.createObjectURL(new Blob([buf], {type:'application/pdf'}));
+
+      S('imp-nf-result',
+        '<div class="loading-c"><div class="spinner"></div>' +
+        ' Lendo ' + (idx+1) + '/' + total + ': ' + H(file.name) + '</div>'
+      );
+
+      // Passo 1: PDF -> imagem JPEG via PDF.js
+      pdfParaImagem(buf)
+        .then(function(imgB64) {
+          // Passo 2: Imagem -> JSON via Claude Vision
+          return claudeExtrairNf(imgB64, file.name, pdfUrl, buf);
+        })
+        .then(function(nf) {
+          processados.push(nf);
+          pending--;
+          if (pending === 0) finalizarNfs(processados);
+        })
+        .catch(function(err) {
+          dbg('ERRO ' + file.name + ': ' + err.message);
+          // Fallback: salvar sem dados mas com PDF para tentar depois
+          processados.push({
+            numero:'', serie:'', data:'', cnpj_emitente:'', nome_emitente:'',
+            valor_total:0, valor_mo:0, valor_pecas:0, placa:'', modelo_veiculo:'',
+            descricao:'ERRO: ' + err.message.substring(0,100),
+            ocr_texto:'', arquivo:file.name, pdfUrl:pdfUrl, os_vinculada:null,
+            _pdfBuf: buf
+          });
+          pending--;
+          if (pending === 0) finalizarNfs(processados);
+        });
     };
     reader.readAsArrayBuffer(file);
   });
 }
 
-function extrairTextoPdf(buffer) {
-  var bytes=new Uint8Array(buffer);
-  var raw='';
-  for(var i=0;i<bytes.length;i++) raw+=String.fromCharCode(bytes[i]);
-  var resultado='';
-  var re=/\(([^)\\]{0,300}(?:\\.[^)\\]{0,300})*)\)/g;
-  var m;
-  while((m=re.exec(raw))!==null){
-    var s=m[1].replace(/\\n/g,'\n').replace(/\\r/g,'').replace(/\\t/g,' ').replace(/\\\(/g,'(').replace(/\\\)/g,')').replace(/\\\\/g,'\\');
-    if(s.trim().length>1) resultado+=s+' ';
-  }
-  var direct='', inText=false;
-  for(var i=0;i<raw.length-1;i++){
-    if(raw[i]==='B'&&raw[i+1]==='T'){inText=true;continue;}
-    if(raw[i]==='E'&&raw[i+1]==='T'){inText=false;direct+='\n';continue;}
-    if(inText&&raw.charCodeAt(i)>=32&&raw.charCodeAt(i)<127) direct+=raw[i];
-  }
-  return resultado+' '+direct;
+async function pdfParaImagem(buffer) {
+  var pdf  = await pdfjsLib.getDocument({data: new Uint8Array(buffer)}).promise;
+  var page = await pdf.getPage(1);
+  var vp   = page.getViewport({scale: 2.0});
+  var canvas = document.createElement('canvas');
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+  // JPEG 90% - bom equilíbrio qualidade/tamanho para OCR
+  var dataUrl = canvas.toDataURL('image/jpeg', 0.90);
+  return dataUrl.split(',')[1];
 }
 
+async function claudeExtrairNf(imgB64, nomeArq, pdfUrl, pdfBuf) {
+  var API_KEY = _cfg.gemini_key || '';
+  if (!API_KEY) throw new Error('Configure a chave API em Configuracoes');
+
+  var PROMPT = 'Voce e um extrator de dados de NFS-e brasileira. ' +
+    'Analise a imagem e retorne SOMENTE JSON valido sem markdown:\n' +
+    '{"numero":"5728","serie":"E","data":"12/06/2026","cnpj_emitente":"43.678.634/0001-00",' +
+    '"nome_emitente":"SM REPARACOES AUTOMOTIVAS LTDA","placa":"UES2C99","modelo_veiculo":"TRACKER PRETO",' +
+    '"valor_mo":1680.00,"valor_pecas":271.66,"valor_total":1951.66,' +
+    '"vencimento":"11/07/2026","descricao":"Funilaria e pintura"}\n' +
+    'REGRAS: numero=apenas digitos; placa=sem hifen maiusculo; ' +
+    'valor_mo=MO apos percentual; valor_pecas=pecas apos percentual; ' +
+    'valor_total=Valor Liquido da NFSe; vencimento=data de pagamento; ' +
+    'valores como numero decimal; campo ausente=""ou 0';
+
+  var resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'authorization': 'Bearer ' + API_KEY,
+      'http-referer': 'https://pauloohkagiyama.github.io/fiscalcheck/',
+      'x-title': 'FiscalCheck'
+    },
+    body: JSON.stringify({
+      model: 'google/gemini-flash-1.5',
+      max_tokens: 500,
+      temperature: 0,
+      messages: [{
+        role: 'user',
+        content: [
+          {type: 'image_url', image_url: {url: 'data:image/jpeg;base64,' + imgB64}},
+          {type: 'text', text: PROMPT}
+        ]
+      }]
+    })
+  });
+
+  if (!resp.ok) {
+    var errTxt = await resp.text();
+    throw new Error('OpenRouter ' + resp.status + ': ' + errTxt.substring(0,120));
+  }
+
+  var data = await resp.json();
+  var txt = ((data.choices||[])[0]||{}).message||{};
+  txt = (txt.content||'').trim();
+  txt = txt.replace(/^```[a-z]*\s*/i,'').replace(/\s*```$/,'').trim();
+
+  dbg('Resposta: ' + txt.substring(0,100));
+
+  var parsed;
+  try { parsed = JSON.parse(txt); }
+  catch(e) {
+    var m = txt.match(/\{[\s\S]+\}/);
+    if (m) parsed = JSON.parse(m[0]);
+    else throw new Error('JSON invalido: ' + txt.substring(0,80));
+  }
+
+  function n(v) {
+    if (typeof v === 'number') return isNaN(v) ? 0 : v;
+    var sv = String(v||'').replace(/[^\d,\.]/g,'');
+    if (sv.indexOf(',')>-1 && sv.indexOf('.')>-1) sv = sv.replace(/\./g,'').replace(',','.');
+    else if (sv.indexOf(',')>-1) sv = sv.replace(',','.');
+    return parseFloat(sv) || 0;
+  }
+
+  return {
+    numero:         String(parsed.numero||''),
+    serie:          String(parsed.serie||''),
+    data:           String(parsed.data||''),
+    vencimento:     String(parsed.vencimento||''),
+    cnpj_emitente:  String(parsed.cnpj_emitente||''),
+    nome_emitente:  String(parsed.nome_emitente||''),
+    placa:          String(parsed.placa||'').replace(/[-\s]/g,'').toUpperCase(),
+    modelo_veiculo: String(parsed.modelo_veiculo||''),
+    valor_mo:       n(parsed.valor_mo),
+    valor_pecas:    n(parsed.valor_pecas),
+    valor_total:    n(parsed.valor_total),
+    descricao:      String(parsed.descricao||''),
+    ocr_texto:      '',
+    arquivo:        nomeArq,
+    pdfUrl:         pdfUrl,
+    _pdfBuf:        pdfBuf,
+    os_vinculada:   null
+  };
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function finalizarNfs(lista) {
-  _nfs=_nfs.concat(lista);
-  var rows=lista.map(function(nf){
-    var c=calcConfronto(nf,_os);
-    var osHtml=c.os?('<span class="vinculo-chip">'+H(c.os.nro_os)+'</span>'):'<span class="sem-vinculo-chip">Não encontrada</span>';
+  var arquivosExistentes = _nfs.map(function(n){ return n.arquivo; });
+  var novas = lista.filter(function(n){ return arquivosExistentes.indexOf(n.arquivo) < 0; });
+  if (!novas.length) { toast('Nenhuma NF nova (todas ja importadas).','warn'); return; }
+
+  novas.forEach(function(nf) {
+    dbSalvarNf(nf).catch(function(e){ console.warn('Erro salvar NF:', e); });
+  });
+  _nfs = _nfs.concat(novas);
+
+  var rows = novas.map(function(nf) {
+    var c = calcConfronto(nf, _os);
+    var osHtml = c.os
+      ? '<span class="vinculo-chip">'+H(c.os.nro_os)+'</span>'
+      : '<span class="sem-vinculo-chip">Nao encontrada</span>';
     return '<tr>'+
       '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
       '<td>'+H(nf.data)+'</td>'+
+      '<td style="font-size:11px;max-width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.modelo_veiculo||'--')+'</td>'+
       '<td style="font-size:11.5px">'+H(nf.nome_emitente)+'</td>'+
-      '<td><span class="placa">'+H(nf.placa||'—')+'</span></td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px">'+H(nf.modelo_veiculo||'--')+'</td>'+
       '<td class="mono">'+fmt(nf.valor_mo)+'</td>'+
       '<td class="mono">'+fmt(nf.valor_pecas)+'</td>'+
       '<td class="mono" style="font-weight:600">'+fmt(nf.valor_total)+'</td>'+
       '<td>'+osHtml+'</td>'+
     '</tr>';
   }).join('');
+
   S('imp-nf-result',
-    '<div class="alert-box alert-ok" style="margin-bottom:12px"><strong>'+lista.length+' NF(s) importada(s)!</strong> Clique na NF para ver detalhe ou vincular manualmente.</div>'+
+    '<div class="alert-box alert-ok" style="margin-bottom:12px"><strong>'+novas.length+' NF(s) importada(s)!</strong> Clique na linha para ver detalhes.</div>'+
     '<div class="tbl-wrap"><table>'+
-      '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>MO</th><th>Peças</th><th>Total</th><th>OS auto-localizada</th></tr></thead>'+
+      '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>Modelo</th><th>MO</th><th>Pecas</th><th>Total</th><th>OS</th></tr></thead>'+
       '<tbody>'+rows+'</tbody>'+
-    '</table></div>'
+    '</table></div>'+
+    '<div style="margin-top:12px;display:flex;gap:8px">'+
+      '<button class="btn btn-primary" onclick="showPage(\'confronto\')">Ver Confronto</button>'+
+      '<button class="btn btn-ghost" onclick="showPage(\'nfs\')">Ver todas as NFs</button>'+
+    '</div>'
   );
   renderImpContent();
-  toast(_nfs.length+' NF(s) carregadas!');
+  toast(_nfs.length+' NF(s) no sistema!');
 }
 
-function limparOs(){ if(!confirm('Limpar todas as OS?')) return; _os=[]; _osRows=[]; toast('OS limpas.','warn'); renderImportacao(); }
-function limparNfs(){ if(!confirm('Limpar todas as NFs?')) return; _nfs.forEach(function(n){if(n.pdfUrl) URL.revokeObjectURL(n.pdfUrl);}); _nfs=[]; toast('NFs limpas.','warn'); renderImportacao(); }
+function impLimparTudo() {
+  if(!confirm('Excluir TODOS os relatorios e OS do banco?')) return;
+  dbLimparOs().then(function(){
+    _os=[]; _osRows=[];
+    toast('Banco limpo!','warn');
+    renderImpAnalise();
+  });
+}
+
+function renderImpAnalise() {
+  S('imp-content','<div class="loading-c"><div class="spinner"></div> Consultando Supabase...</div>');
+  Promise.all([
+    _supa.from('relatorios').select('id,nome_arquivo,total_linhas,total_os,importado_em').order('importado_em',{ascending:false}),
+    _supa.from('os_linhas').select('id',{count:'exact',head:true}),
+    _supa.from('nfs').select('id,numero,nome_emitente,placa,valor_total,importado_em',{count:'exact'}).order('importado_em',{ascending:false}),
+    _supa.from('fornecedores').select('id,nome,ativo')
+  ]).then(function(results){
+    var relatorios = results[0].data||[];
+    var totalOsLinhas = results[1].count||0;
+    var nfsDb = results[2].data||[];
+    var totalNfsDb = results[2].count||0;
+    var fornDb = results[3].data||[];
+
+    var relRows = relatorios.map(function(r){
+      return '<tr>'+
+        '<td class="mono" style="font-size:11px">'+H(r.nome_arquivo)+'</td>'+
+        '<td>'+H((r.importado_em||'').substring(0,16).replace('T',' '))+'</td>'+
+        '<td class="mono">'+r.total_linhas+'</td>'+
+        '<td class="mono c-accent">'+r.total_os+'</td>'+
+        '<td><button class="btn btn-danger btn-xs" onclick="excluirRelatorio('+r.id+')">Excluir</button></td>'+
+      '</tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--txt3);padding:16px;text-align:center">Nenhum relatorio importado</td></tr>';
+
+    var nfRows = nfsDb.slice(0,10).map(function(n){
+      return '<tr>'+
+        '<td class="mono" style="color:var(--accent);font-weight:700">'+H(n.numero)+'</td>'+
+        '<td style="font-size:11.5px">'+H(n.nome_emitente)+'</td>'+
+        '<td><span class="placa">'+H(n.placa||'--')+'</span></td>'+
+        '<td class="mono">'+fmt(parseFloat(n.valor_total)||0)+'</td>'+
+        '<td style="font-size:11px;color:var(--txt2)">'+H((n.importado_em||'').substring(0,10))+'</td>'+
+      '</tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--txt3);padding:16px;text-align:center">Nenhuma NF no banco</td></tr>';
+
+    S('imp-content',
+      '<div class="card">'+
+        '<div class="card-title">Resumo do banco Supabase</div>'+
+        '<div class="kpi-grid">'+
+          '<div class="kpi"><div class="kpi-lbl">Relatorios OS</div><div class="kpi-val c-accent">'+relatorios.length+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">Linhas OS no banco</div><div class="kpi-val c-accent">'+totalOsLinhas+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">OS em memoria</div><div class="kpi-val">'+_os.length+'</div><div class="kpi-sub">'+(totalOsLinhas>0&&_os.length===0?'<span class="c-warn">Recarregue a pagina</span>':'em sincronia')+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">NFs no banco</div><div class="kpi-val c-accent">'+totalNfsDb+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">NFs em memoria</div><div class="kpi-val">'+_nfs.length+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">Fornecedores</div><div class="kpi-val">'+fornDb.length+'</div></div>'+
+        '</div>'+
+        (totalOsLinhas>0&&_os.length===0
+          ? '<div class="alert-box alert-warn" style="margin-top:12px">OS estao no banco mas nao carregadas em memoria. Recarregue a pagina para sincronizar.</div>'
+          : ''
+        )+
+        (totalOsLinhas===0
+          ? '<div class="alert-box alert-info" style="margin-top:12px">Banco vazio. Importe os arquivos TXT na aba OS.</div>'
+          : ''
+        )+
+      '</div>'+
+
+      '<div class="card">'+
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'+
+          '<div class="card-title" style="margin:0">Relatorios importados</div>'+
+          '<button class="btn btn-danger btn-sm" onclick="impLimparTudo()">Limpar tudo</button>'+
+        '</div>'+
+        '<div class="tbl-wrap"><table>'+
+          '<thead><tr><th>Arquivo</th><th>Importado em</th><th>Linhas</th><th>OS</th><th></th></tr></thead>'+
+          '<tbody>'+relRows+'</tbody>'+
+        '</table></div>'+
+      '</div>'+
+
+      '<div class="card">'+
+        '<div class="card-title">Ultimas NFs no banco ('+totalNfsDb+' total)</div>'+
+        '<div class="tbl-wrap"><table>'+
+          '<thead><tr><th>NF</th><th>Emitente</th><th>Placa</th><th>Total</th><th>Data</th></tr></thead>'+
+          '<tbody>'+nfRows+'</tbody>'+
+        '</table></div>'+
+        (totalNfsDb>10?'<div style="font-size:11.5px;color:var(--txt2);margin-top:8px">Exibindo ultimas 10 de '+totalNfsDb+'</div>':'')+
+      '</div>'
+    );
+  }).catch(function(err){
+    S('imp-content','<div class="alert-box alert-danger">Erro ao consultar banco: '+H(err.message)+'</div>');
+  });
+}
+
+async function excluirRelatorio(relId) {
+  if(!confirm('Excluir este relatorio e suas OS do banco?')) return;
+  await _supa.from('os_linhas').delete().eq('relatorio_id',relId);
+  await _supa.from('relatorios').delete().eq('id',relId);
+  // Recarregar OS do banco
+  var ro=await _supa.from('os_linhas').select('*').order('nro_os');
+  if(ro.data){
+    _osRows=ro.data.map(function(r){return{NRO_OS:r.nro_os,TIPO_ITEM:r.tipo_item,TIPO_OS:r.tipo_os,NRO_LANCAMENTO:r.nro_lancamento,TIPO_SERVICO:r.tipo_servico,CONTATO:r.contato,DTA_FIM_FRANQUIA:r.dta_fim_franquia,NRO_NOTA:r.nro_nota,SERIE_NOTA:r.serie_nota,DTA_EMISSAO:r.dta_emissao,DATA:r.data_os,VAL_UNITARIO:String(r.val_unitario||0),VLR_ITEM:String(r.vlr_item||0),QUANTIDADE:String(r.quantidade||1),VAL_DESCONTO:String(r.val_desconto||0),NOME_CLIENTE:r.nome_cliente||'',MECANICO:r.mecanico||'',NOME_MECANICO:r.nome_mecanico||'',EQUIPE:r.equipe||'',NOME_EQUIPE:r.nome_equipe||'',SECAO_OFICINA:r.secao_oficina||'',NOME_SECAO:r.nome_secao||'',CATEGORIA_OS:r.categoria_os||'',NOME_CATEGORIA:r.nome_categoria||'',DESCRICAO:r.descricao||'',ITEM:r.item||'',OBSERVACAO:r.observacao||'',DES_DIAGNOSTICO:r.des_diagnostico||''};});
+    _os=agruparOs(_osRows);
+  }
+  toast('Relatorio excluido!','warn');
+  renderImpAnalise();
+}
+
+function limparOs(){ if(!confirm('Limpar todas as OS do banco?')) return; _os=[]; _osRows=[]; dbLimparOs().catch(function(e){console.warn(e);}); toast('OS limpas.','warn'); renderImportacao(); }
+function limparNfs(){ if(!confirm('Limpar todas as NFs do banco?')) return; _nfs.forEach(function(n){if(n.pdfUrl) URL.revokeObjectURL(n.pdfUrl);}); _nfs=[]; dbLimparNfs().catch(function(e){console.warn(e);}); toast('NFs limpas.','warn'); renderImportacao(); }
 
 /* ════════════════ CONFIG ════════════════ */
 function renderConfig() {
-  var fornHtml=(_cfg.fornecedores||[]).map(function(f,i){
-    var r=f.regras;
-    return '<div class="card">'+
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'+
-        '<div><div style="font-weight:600;font-size:14px">'+H(f.nome)+'</div><div style="font-size:11.5px;color:var(--txt2)">CNPJ: '+H(f.cnpj)+'</div></div>'+
-        '<button class="btn btn-ghost btn-sm" onclick="modalEditForn('+i+')">Editar</button>'+
+  var modHtml = MODULOS_DEF.map(function(m,i){
+    var ativo = (_cfg&&_cfg.modulos_ativos&&_cfg.modulos_ativos[m.id]!==false);
+    var osCount = _os.filter(function(o){
+      return m.secoes.some(function(s){return (o.secao||'').toUpperCase()===s.toUpperCase();});
+    }).length;
+    return '<div class="card" style="padding:14px 18px;display:flex;align-items:center;gap:16px;margin-bottom:10px">'+
+      '<div style="flex:1">'+
+        '<div style="font-weight:600;font-size:13.5px">'+H(m.label)+'</div>'+
+        '<div style="font-size:11.5px;color:var(--txt2);margin-top:2px">'+
+          'Secoes: '+H(m.secoes.join(', '))+' | '+osCount+' OS'+
+        '</div>'+
       '</div>'+
-      '<div class="f3">'+
-        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">MO — Fornecedor</div><div class="kpi-val c-ok">'+r.servico_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.servico_pct_fornecedor)+'%</div></div>'+
-        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">Peças — Fornecedor</div><div class="kpi-val c-accent">'+r.pecas_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.pecas_pct_fornecedor)+'%</div></div>'+
-        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">OS Interna</div><div class="kpi-val c-purple">'+(r.interno_valor_igual?'Valor igual':'% normal')+'</div></div>'+
+      '<div style="display:flex;align-items:center;gap:10px">'+
+        '<span style="font-size:11.5px;color:'+(ativo?'var(--ok)':'var(--txt3)')+'">'+
+          (ativo?'Visivel':'Oculto')+'</span>'+
+        '<button onclick=\"toggleModulo(\''+m.id+'\')\"" class="btn '+(ativo?'btn-ok':'btn-ghost')+' btn-sm">'+
+          (ativo?'Ativo':'Inativo')+
+        '</button>'+
+        '<button onclick="editarModulo('+i+')" class="btn btn-ghost btn-xs">Editar</button>'+
       '</div>'+
     '</div>';
   }).join('');
+
+  var fornHtml=(_cfg.fornecedores||[]).map(function(f,i){
+    var r=f.regras;
+    return '<div class="card" style="margin-bottom:10px">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
+        '<div><div style="font-weight:600;font-size:13px">'+H(f.nome)+'</div>'+
+        '<div style="font-size:11px;color:var(--txt2)">'+H(f.cnpj)+'</div></div>'+
+        '<button class="btn btn-ghost btn-sm" onclick="modalEditForn('+i+')">Editar regras</button>'+
+      '</div>'+
+      '<div class="f3">'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">MO Fornecedor</div><div class="kpi-val c-ok">'+r.servico_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.servico_pct_fornecedor)+'%</div></div>'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">Pecas Fornecedor</div><div class="kpi-val c-accent">'+r.pecas_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.pecas_pct_fornecedor)+'%</div></div>'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">OS Interna</div><div class="kpi-val c-purple">'+(r.interno_valor_igual?'Valor igual':'% normal')+'</div></div>'+
+      '</div>'+
+    '</div>';
+  }).join('');
+
   S('page-config',
-    '<div class="ph"><h1>Configurações</h1><p>Regras contratuais por fornecedor e parâmetros do sistema</p></div>'+
-    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'+
+    '<div class="ph"><h1>Configuracoes</h1><p>Modulos, contratos e parametros do sistema</p></div>'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
+      '<div style="font-weight:600;font-size:14px">Modulos do sistema</div>'+
+      '<span style="font-size:11.5px;color:var(--txt2)">Clique em Ativo/Inativo para exibir ou ocultar no menu</span>'+
+    '</div>'+
+    modHtml+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin:20px 0 12px">'+
       '<div style="font-weight:600;font-size:14px">Fornecedores e Contratos</div>'+
       '<button class="btn btn-primary btn-sm" onclick="modalNovoForn()">+ Novo fornecedor</button>'+
     '</div>'+
     fornHtml+
-    '<div class="card">'+
-      '<div class="card-title">Conexão Supabase</div>'+
+    '<div class="card" style="margin-top:14px">'+
+      '<div class="card-title">Chave Gemini API (para leitura de NFs)</div>'+
+      '<div style="font-size:12.5px;color:var(--txt2);margin-bottom:12px">'+
+        'Gratuito em <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a> — '+
+        'clique em Get API Key → Create API Key'+
+      '</div>'+
       '<div class="f2">'+
-        '<div class="field"><label>URL do Projeto</label><input type="text" value="'+H(SUPA_URL)+'" readonly></div>'+
-        '<div class="field"><label>Chave pública</label><input type="text" value="'+H(SUPA_KEY.substring(0,30))+'..." readonly></div>'+
+        '<div class="field"><label>Gemini API Key</label>'+
+          '<input type="password" id="cfg-gemini-key" placeholder="AIza..." value="'+H(_cfg.gemini_key||'')+'">'+
+        '</div>'+
+        '<div class="field" style="display:flex;align-items:flex-end">'+
+          '<button class="btn btn-primary" onclick="salvarGeminiKey()">Salvar chave</button>'+
+          '<span id="gemini-status" style="margin-left:10px;font-size:12px;color:var(--txt2)">'+
+            (_cfg.gemini_key ? '<span style="color:var(--ok)">Configurada</span>' : 'Nao configurada')+
+          '</span>'+
+        '</div>'+
       '</div>'+
     '</div>'+
-    '<div class="card"><div class="card-title">Sobre</div><div style="color:var(--txt2);font-size:13px;line-height:1.9"><div><strong style="color:var(--txt)">FiscalCheck</strong> v1.1.0</div><div style="color:var(--txt3);font-size:12px">HTML + CSS + JS vanilla + Supabase</div></div></div>'
+    '<div class="card" style="margin-top:14px">'+
+      '<div class="card-title">Conexao Supabase</div>'+
+      '<div class="f2">'+
+        '<div class="field"><label>URL</label><input type="text" value="'+H(SUPA_URL)+'" readonly></div>'+
+        '<div class="field"><label>Chave publica</label><input type="text" value="'+H(SUPA_KEY.substring(0,30))+'..." readonly></div>'+
+      '</div>'+
+    '</div>'+
+    '<div class="card"><div style="font-size:13px;color:var(--txt2)"><strong style="color:var(--txt)">FiscalCheck</strong> v1.2.0 | HTML + JS + Supabase</div></div>'+
+    '<div class="card" style="margin-top:14px">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'+
+        '<div>'+
+          '<div style="font-weight:600;font-size:14px">OpenRouter API</div>'+
+          '<div style="font-size:11.5px;color:var(--txt2)">Integracao de IA para leitura de PDFs de NFs</div>'+
+        '</div>'+
+        '<button class="btn btn-primary btn-sm" onclick="abrirOpenRouter()">Gerenciar API</button>'+
+      '</div>'+
+      '<div class="f3">'+
+        '<div class="kpi" style="padding:12px" id="or-credito-card">'+
+          '<div class="kpi-lbl">Credito disponivel</div>'+
+          '<div class="kpi-val c-ok" id="or-credito-val">--</div>'+
+          '<div class="kpi-sub" id="or-credito-sub">clique em Gerenciar para ver</div>'+
+        '</div>'+
+        '<div class="kpi" style="padding:12px">'+
+          '<div class="kpi-lbl">Chave configurada</div>'+
+          '<div class="kpi-val" style="font-size:13px;font-family:var(--mono)">'+
+            (_cfg.gemini_key ? '...'+_cfg.gemini_key.slice(-8) : '<span class="c-danger">Nao configurada</span>')+
+          '</div>'+
+          '<div class="kpi-sub">'+(_cfg.gemini_key?'ativa':'configure abaixo')+'</div>'+
+        '</div>'+
+        '<div class="kpi" style="padding:12px">'+
+          '<div class="kpi-lbl">Modelo</div>'+
+          '<div class="kpi-val c-accent" style="font-size:14px">Gemini Flash</div>'+
+          '<div class="kpi-sub">google/gemini-flash-1.5</div>'+
+        '</div>'+
+      '</div>'+
+    '</div>'
   );
 }
 
-function modalEditForn(idx) {
-  var f=_cfg.fornecedores[idx], r=f.regras;
-  modal('Regras — '+H(f.nome),
-    '<div class="sec-hdr">Mão de Obra (Serviço)</div>'+
-    '<div class="f2">'+
-      '<div class="field"><label>% Fornecedor (MO)</label><input type="number" id="ef-mo" value="'+r.servico_pct_fornecedor+'" min="0" max="100" oninput="document.getElementById(\'ef-mo-a\').value=100-(parseFloat(this.value)||0)"></div>'+
-      '<div class="field"><label>% Automec (MO)</label><input type="number" id="ef-mo-a" value="'+(100-r.servico_pct_fornecedor)+'" readonly></div>'+
+function salvarGeminiKey() {
+  var key = (document.getElementById('cfg-gemini-key')||{}).value || '';
+  if (!key) { toast('Digite a chave Gemini.','warn'); return; }
+  _cfg.gemini_key = key;
+  // Salvar no Supabase cfg
+  _supa.from('cfg_sistema').upsert({chave:'gemini_key', valor: JSON.stringify(key)})
+    .then(function(){ toast('Chave Gemini salva!'); })
+    .catch(function(){ 
+      // Tabela pode não existir — salvar no localStorage como fallback
+      try { localStorage.setItem('fiscalcheck_gemini_key', key); } catch(e){}
+      toast('Chave salva localmente!');
+    });
+  S('gemini-status','<span style="color:var(--ok)">Configurada</span>');
+}
+
+function abrirOpenRouter() {
+  modal('OpenRouter API — Gerenciar',
+    '<div class="sec-hdr">Chave de API</div>'+
+    '<p style="font-size:12.5px;color:var(--txt2);margin-bottom:12px">'+
+      'Quando os creditos acabarem, crie nova conta em '+
+      '<a href="https://openrouter.ai" target="_blank">openrouter.ai</a>, '+
+      'gere nova chave e cole abaixo. O sistema volta a funcionar imediatamente.'+
+    '</p>'+
+    '<div class="field">'+
+      '<label>Chave atual (sk-or-v1-...)</label>'+
+      '<input type="text" id="or-key-input" value="'+H(_cfg.gemini_key||'')+'" '+
+        'placeholder="sk-or-v1-..." style="font-family:var(--mono);font-size:12px">'+
     '</div>'+
-    '<div class="sec-hdr">Peças</div>'+
-    '<div class="f2">'+
-      '<div class="field"><label>% Fornecedor (Peças)</label><input type="number" id="ef-pc" value="'+r.pecas_pct_fornecedor+'" min="0" max="100" oninput="document.getElementById(\'ef-pc-a\').value=100-(parseFloat(this.value)||0)"></div>'+
-      '<div class="field"><label>% Automec (Peças)</label><input type="number" id="ef-pc-a" value="'+(100-r.pecas_pct_fornecedor)+'" readonly></div>'+
+    '<div style="display:flex;gap:8px;margin-bottom:20px">'+
+      '<button class="btn btn-primary" onclick="salvarOrKey()">Salvar chave</button>'+
+      '<button class="btn btn-ghost" onclick="testarOrKey()">Testar conexao</button>'+
     '</div>'+
-    '<div class="sec-hdr">Regras especiais</div>'+
-    '<div class="field"><label>OS Interna — NF deve ser igual à OS?</label>'+
-      '<select id="ef-int"><option value="1"'+(r.interno_valor_igual?' selected':'')+'>Sim — NF = valor da OS</option><option value="0"'+(!r.interno_valor_igual?' selected':'')+'>Não — aplicar percentuais</option></select>'+
-    '</div>'+
-    '<div class="field"><label>OS Particular — fornecedor recebe % de peças?</label>'+
-      '<select id="ef-part"><option value="0"'+(!r.particular_tem_pecas?' selected':'')+'>Não — 0% peças</option><option value="1"'+(r.particular_tem_pecas?' selected':'')+'>Sim — mesmo % do contrato</option></select>'+
-    '</div>'+
-    '<div class="field"><label>Palavras-chave de identificação (separar por vírgula)</label>'+
-      '<input type="text" id="ef-pchave" value="'+(f.palavras_chave||[]).join(', ')+'">'+
+    '<div id="or-test-result"></div>'+
+
+    '<div class="sec-hdr" style="margin-top:16px">Creditos e uso</div>'+
+    '<div id="or-credits-detail" style="text-align:center;padding:20px;color:var(--txt2)">'+
+      '<div class="loading-c"><div class="spinner"></div> Consultando creditos...</div>'+
+    '</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>'+
+    '<a href="https://openrouter.ai/credits" target="_blank" class="btn btn-ghost btn-sm">Ver no OpenRouter</a>'
+  );
+  // Carregar créditos ao abrir
+  setTimeout(carregarCreditosOR, 300);
+}
+
+function salvarOrKey() {
+  var key = (document.getElementById('or-key-input')||{}).value||'';
+  if (!key || !key.startsWith('sk-or')) {
+    toast('Chave invalida. Deve comecar com sk-or-v1-...','warn'); return;
+  }
+  _cfg.gemini_key = key;
+  // Salvar no localStorage (simples e confiável)
+  try { localStorage.setItem('fiscalcheck_api_key', key); } catch(e){}
+  // Tentar salvar no Supabase também
+  _supa.from('cfg_sistema').upsert({chave:'gemini_key', valor: JSON.stringify(key)})
+    .catch(function(){});
+  toast('Chave salva com sucesso!');
+  renderConfig();
+}
+
+async function testarOrKey() {
+  var key = (document.getElementById('or-key-input')||{}).value||'';
+  if (!key) { toast('Digite a chave primeiro.','warn'); return; }
+  S('or-test-result','<div class="loading-c"><div class="spinner"></div> Testando...</div>');
+  try {
+    var resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method:'POST',
+      headers:{
+        'content-type':'application/json',
+        'authorization':'Bearer '+key,
+        'http-referer':'https://pauloohkagiyama.github.io/fiscalcheck/',
+        'x-title':'FiscalCheck'
+      },
+      body: JSON.stringify({
+        model:'google/gemini-flash-1.5',
+        max_tokens:10,
+        messages:[{role:'user',content:'responda apenas: OK'}]
+      })
+    });
+    var data = await resp.json();
+    if (data.choices && data.choices[0]) {
+      S('or-test-result','<div class="alert-box alert-ok">Conexao OK! Chave funcionando corretamente.</div>');
+    } else if (data.error) {
+      S('or-test-result','<div class="alert-box alert-danger">Erro: '+H(data.error.message||'')+'</div>');
+    }
+  } catch(e) {
+    S('or-test-result','<div class="alert-box alert-danger">Erro de conexao: '+H(e.message)+'</div>');
+  }
+}
+
+async function carregarCreditosOR() {
+  var key = _cfg.gemini_key || '';
+  if (!key) {
+    S('or-credits-detail','<div class="alert-box alert-warn">Configure a chave primeiro.</div>');
+    return;
+  }
+  try {
+    var resp = await fetch('https://openrouter.ai/api/v1/auth/key', {
+      headers:{'authorization':'Bearer '+key}
+    });
+    var data = await resp.json();
+    if (data.data) {
+      var d = data.data;
+      var limite   = parseFloat(d.limit||0);
+      var usado    = parseFloat(d.usage||0);
+      var disponivel = limite > 0 ? (limite - usado) : null;
+      var dispStr  = disponivel !== null ? ('$'+disponivel.toFixed(4)) : 'Ilimitado';
+      var usadoStr = '$'+usado.toFixed(4);
+      var pct      = limite > 0 ? Math.round(usado/limite*100) : 0;
+
+      // Atualizar card na config
+      var cardEl = document.getElementById('or-credito-val');
+      if (cardEl) {
+        cardEl.textContent = dispStr;
+        cardEl.className = 'kpi-val ' + (disponivel < 0.1 ? 'c-danger' : disponivel < 0.5 ? 'c-warn' : 'c-ok');
+      }
+      var subEl = document.getElementById('or-credito-sub');
+      if (subEl) subEl.textContent = 'usado: ' + usadoStr;
+
+      S('or-credits-detail',
+        '<div class="kpi-grid">'+
+          '<div class="kpi" style="padding:14px">'+
+            '<div class="kpi-lbl">Credito total</div>'+
+            '<div class="kpi-val" style="font-size:18px">$'+(limite>0?limite.toFixed(2):'Ilimitado')+'</div>'+
+          '</div>'+
+          '<div class="kpi" style="padding:14px">'+
+            '<div class="kpi-lbl">Usado</div>'+
+            '<div class="kpi-val c-warn" style="font-size:18px">'+usadoStr+'</div>'+
+          '</div>'+
+          '<div class="kpi" style="padding:14px">'+
+            '<div class="kpi-lbl">Disponivel</div>'+
+            '<div class="kpi-val '+(disponivel!==null&&disponivel<0.1?'c-danger':'c-ok')+'" style="font-size:18px">'+dispStr+'</div>'+
+          '</div>'+
+        '</div>'+
+        (limite > 0 ?
+          '<div style="margin-top:12px">'+
+            '<div style="font-size:11.5px;color:var(--txt2);margin-bottom:4px">Uso: '+pct+'%</div>'+
+            '<div class="progress-bar"><div class="progress-fill" style="width:'+Math.min(pct,100)+'%;background:'+(pct>80?'var(--danger)':pct>50?'var(--warn)':'var(--ok)')+'"></div></div>'+
+          '</div>'
+        : '')+
+        '<div style="margin-top:12px;font-size:11.5px;color:var(--txt2)">'+
+          'Cada NF lida custa aproximadamente $0,0003 (menos de 1 centavo).'+
+          ' Com $1 voce le cerca de 3.000 NFs.'+
+        '</div>'+
+        '<div style="margin-top:10px">'+
+          '<a href="https://openrouter.ai/credits" target="_blank" class="btn btn-ghost btn-sm">Adicionar creditos no OpenRouter</a>'+
+        '</div>'
+      );
+    } else {
+      S('or-credits-detail','<div class="alert-box alert-danger">Erro ao consultar: '+(data.error||'resposta invalida')+'</div>');
+    }
+  } catch(e) {
+    S('or-credits-detail','<div class="alert-box alert-danger">Erro: '+H(e.message)+'</div>');
+  }
+}
+
+function toggleModulo(modId) {
+  if (!_cfg.modulos_ativos) _cfg.modulos_ativos={};
+  var cur = _cfg.modulos_ativos[modId]!==false;
+  _cfg.modulos_ativos[modId] = !cur;
+  var mod = MODULOS_DEF.find(function(m){return m.id===modId;});
+  if(mod) mod.ativo=!cur;
+  renderSidebar();
+  renderConfig();
+  toast(mod.label+' '+((!cur)?'ativado':'desativado')+'!',(!cur)?'ok':'warn');
+}
+
+function editarModulo(idx) {
+  var m=MODULOS_DEF[idx];
+  modal('Editar Modulo',
+    '<div class="field"><label>Nome</label><input type="text" id="em-nome" value="'+H(m.label)+'"></div>'+
+    '<div class="field"><label>Secoes de OS (virgula)</label>'+
+      '<input type="text" id="em-secoes" value="'+H(m.secoes.join(','))+'">'+
+      '<div style="font-size:11px;color:var(--txt2);margin-top:4px">Ex: MECANICA, FUNILARIA, FROTAS, ALINHAMENTO, ACESSORIOS</div>'+
     '</div>',
     '<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>'+
-    '<button class="btn btn-primary" onclick="salvarRegras('+idx+')">Salvar</button>'
+    '<button class="btn btn-primary" onclick="salvarModulo('+idx+')">Salvar</button>'
   );
 }
 
-function salvarRegras(idx) {
-  var mo=parseFloat(document.getElementById('ef-mo').value)||0;
-  var pc=parseFloat(document.getElementById('ef-pc').value)||0;
-  var interno=document.getElementById('ef-int').value==='1';
-  var part=document.getElementById('ef-part').value==='1';
-  var pchave=document.getElementById('ef-pchave').value.split(',').map(function(s){return s.trim();}).filter(Boolean);
-  var r=_cfg.fornecedores[idx].regras;
-  r.servico_pct_fornecedor=mo; r.pecas_pct_fornecedor=pc;
-  r.interno_valor_igual=interno; r.particular_tem_pecas=part;
-  _cfg.fornecedores[idx].palavras_chave=pchave;
-  closeModal(); toast('Regras salvas!'); renderConfig();
-}
-
-function modalNovoForn() {
-  modal('Novo Fornecedor',
-    '<div class="field"><label>Nome / Razão Social</label><input type="text" id="nf-nome" placeholder="SM Reparações Automotivas"></div>'+
-    '<div class="field"><label>CNPJ</label><input type="text" id="nf-cnpj" placeholder="00.000.000/0001-00"></div>'+
-    '<div class="field"><label>Palavras-chave para identificação no PDF</label><input type="text" id="nf-pk" placeholder="SM REPARACOES, SM REPARAÇÕES"></div>'+
-    '<div class="sec-hdr">Regras contratuais</div>'+
-    '<div class="f2">'+
-      '<div class="field"><label>% MO Fornecedor</label><input type="number" id="nf-mo" value="60"></div>'+
-      '<div class="field"><label>% Peças Fornecedor</label><input type="number" id="nf-pc" value="5"></div>'+
-    '</div>',
-    '<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>'+
-    '<button class="btn btn-primary" onclick="salvarNovoForn()">Salvar</button>'
-  );
-}
-
-function salvarNovoForn() {
-  var nome=document.getElementById('nf-nome').value.trim();
-  var cnpj=document.getElementById('nf-cnpj').value.trim();
-  var pk=document.getElementById('nf-pk').value.split(',').map(function(s){return s.trim();}).filter(Boolean);
-  var mo=parseFloat(document.getElementById('nf-mo').value)||60;
-  var pc=parseFloat(document.getElementById('nf-pc').value)||5;
-  if(!nome){toast('Informe o nome.','warn');return;}
-  _cfg.fornecedores.push({id:'f'+Date.now(),nome:nome,cnpj:cnpj,palavras_chave:pk.length?pk:[nome.toUpperCase()],
-    regras:{servico_pct_fornecedor:mo,pecas_pct_fornecedor:pc,interno_valor_igual:true,particular_tem_pecas:false}});
-  closeModal(); toast('Fornecedor cadastrado!'); renderConfig();
+function salvarModulo(idx) {
+  var nome=document.getElementById('em-nome').value.trim();
+  var secs=document.getElementById('em-secoes').value.split(',').map(function(s){return s.trim().toUpperCase();}).filter(Boolean);
+  if(!nome||!secs.length){toast('Preencha os campos.','warn');return;}
+  MODULOS_DEF[idx].label=nome;
+  MODULOS_DEF[idx].secoes=secs;
+  closeModal(); renderSidebar(); renderConfig();
+  toast('Modulo salvo!');
 }
 
 /* ── INIT ─────────────────────────────────────────── */
