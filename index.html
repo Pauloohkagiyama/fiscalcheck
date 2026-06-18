@@ -1,0 +1,2276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FiscalCheck</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+
+<style>
+:root {
+  --bg:      #F0F2F5;
+  --bg2:     #FFFFFF;
+  --bg3:     #F5F7FA;
+  --bg4:     #EEF1F6;
+  --border:  #DDE1EA;
+  --border2: #C8CEDB;
+  --accent:  #2563EB;
+  --accent2: #1D4ED8;
+  --accent-soft: rgba(37,99,235,.08);
+  --ok:      #16A34A;
+  --ok-soft: rgba(22,163,74,.1);
+  --warn:    #D97706;
+  --warn-soft: rgba(217,119,6,.1);
+  --danger:  #DC2626;
+  --danger-soft: rgba(220,38,38,.09);
+  --purple:  #7C3AED;
+  --purple-soft: rgba(124,58,237,.1);
+  --txt:     #1A1F2E;
+  --txt2:    #5A6278;
+  --txt3:    #9BA3B8;
+  --r:       8px;
+  --font:    'Inter',system-ui,sans-serif;
+  --mono:    'JetBrains Mono','Fira Mono',monospace;
+  --shadow:  0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
+  --shadow2: 0 4px 12px rgba(0,0,0,.1);
+}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:var(--font);background:var(--bg);color:var(--txt);min-height:100vh;}
+button{cursor:pointer;font-family:var(--font);border:none;outline:none;}
+input,select,textarea{font-family:var(--font);outline:none;}
+a{color:var(--accent);text-decoration:none;}
+table{border-collapse:collapse;width:100%;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:var(--bg3);}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
+
+/* LOGIN */
+#login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(135deg,#EEF2FF 0%,#F0F4FF 50%,#E8EFFE 100%);}
+.login-card{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:44px 40px;width:380px;box-shadow:0 8px 32px rgba(37,99,235,.12);}
+.login-logo{display:flex;align-items:center;gap:11px;margin-bottom:32px;}
+.login-logo-icon{width:42px;height:42px;background:var(--accent);border-radius:11px;display:flex;align-items:center;justify-content:center;}
+.login-logo-icon svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+.login-logo-name{font-size:22px;font-weight:700;letter-spacing:-.5px;color:var(--txt);}
+.login-logo-name span{color:var(--accent);}
+.login-sub{font-size:13px;color:var(--txt2);margin-bottom:28px;}
+.fg{margin-bottom:14px;}
+.fg label{display:block;font-size:11.5px;font-weight:600;color:var(--txt2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px;}
+.fg input{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:10px 13px;color:var(--txt);font-size:13.5px;transition:border-color .2s,box-shadow .2s;}
+.fg input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.1);}
+.btn-login{width:100%;background:var(--accent);color:#fff;font-size:14px;font-weight:600;padding:11px;border-radius:var(--r);margin-top:6px;transition:background .2s,transform .1s;}
+.btn-login:hover{background:var(--accent2);}
+.btn-login:active{transform:scale(.99);}
+#login-err{color:var(--danger);font-size:12.5px;margin-top:11px;display:none;text-align:center;}
+
+/* APP */
+#app{display:none;min-height:100vh;}
+
+/* SIDEBAR */
+#sidebar{position:fixed;top:0;left:0;bottom:0;width:220px;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;z-index:100;box-shadow:var(--shadow);}
+.sb-logo{display:flex;align-items:center;gap:10px;padding:20px 16px 16px;border-bottom:1px solid var(--border);}
+.sb-logo-icon{width:32px;height:32px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.sb-logo-icon svg{width:17px;height:17px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+.sb-logo-name{font-size:16px;font-weight:700;letter-spacing:-.4px;color:var(--txt);}
+.sb-logo-name span{color:var(--accent);}
+.sb-nav{flex:1;padding:10px 8px;overflow-y:auto;}
+.nav-sec{font-size:10px;font-weight:700;color:var(--txt3);text-transform:uppercase;letter-spacing:.8px;padding:10px 10px 5px;}
+.nav-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;font-size:13px;font-weight:500;color:var(--txt2);cursor:pointer;transition:background .15s,color .15s;margin-bottom:1px;user-select:none;}
+.nav-item svg{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.7;}
+.nav-item:hover{background:var(--bg3);color:var(--txt);}
+.nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600;}
+.nav-item.active svg{opacity:1;}
+.sb-footer{padding:12px 8px;border-top:1px solid var(--border);}
+.sb-user{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;}
+.sb-avatar{width:30px;height:30px;background:var(--accent);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:#fff;flex-shrink:0;}
+.sb-uinfo{flex:1;min-width:0;}
+.sb-uname{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--txt);}
+.sb-urole{font-size:10.5px;color:var(--txt2);}
+.btn-logout{width:26px;height:26px;background:transparent;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--txt3);transition:background .15s,color .15s;flex-shrink:0;}
+.btn-logout:hover{background:var(--danger-soft);color:var(--danger);}
+.btn-logout svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+
+/* MAIN */
+#main{margin-left:220px;padding:26px 28px;min-height:100vh;}
+.ph{margin-bottom:22px;}
+.ph h1{font-size:20px;font-weight:700;letter-spacing:-.4px;color:var(--txt);}
+.ph p{font-size:12.5px;color:var(--txt2);margin-top:3px;}
+.ph-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+
+/* KPI */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:14px;margin-bottom:22px;}
+.kpi{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);}
+.kpi-lbl{font-size:11px;font-weight:600;color:var(--txt2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:7px;}
+.kpi-val{font-size:24px;font-weight:700;letter-spacing:-.6px;line-height:1;}
+.kpi-sub{font-size:11px;color:var(--txt3);margin-top:4px;}
+.c-ok{color:var(--ok);} .c-warn{color:var(--warn);} .c-danger{color:var(--danger);} .c-accent{color:var(--accent);} .c-purple{color:var(--purple);}
+
+/* CARD */
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:20px 22px;margin-bottom:16px;box-shadow:var(--shadow);}
+.card-title{font-size:13px;font-weight:600;color:var(--txt);margin-bottom:14px;display:flex;align-items:center;gap:8px;}
+.card-title svg{width:15px;height:15px;color:var(--accent);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+
+/* TABLE */
+.tbl-wrap{overflow-x:auto;}
+table th{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--txt3);padding:9px 12px;text-align:left;border-bottom:1px solid var(--border);background:var(--bg3);white-space:nowrap;}
+table td{font-size:12.5px;padding:10px 12px;border-bottom:1px solid var(--border);color:var(--txt);}
+table tr:last-child td{border-bottom:none;}
+table tbody tr:hover{background:var(--bg3);}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:10.5px;font-weight:600;}
+.b-ok{background:var(--ok-soft);color:var(--ok);}
+.b-warn{background:var(--warn-soft);color:var(--warn);}
+.b-danger{background:var(--danger-soft);color:var(--danger);}
+.b-neutral{background:var(--bg4);color:var(--txt2);}
+.b-purple{background:var(--purple-soft);color:var(--purple);}
+.b-accent{background:var(--accent-soft);color:var(--accent);}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:7px;font-size:12.5px;font-weight:500;transition:background .15s;white-space:nowrap;}
+.btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;}
+.btn-primary{background:var(--accent);color:#fff;}
+.btn-primary:hover{background:var(--accent2);}
+.btn-ghost{background:var(--bg3);color:var(--txt);border:1px solid var(--border);}
+.btn-ghost:hover{border-color:var(--border2);background:var(--bg4);}
+.btn-danger{background:var(--danger-soft);color:var(--danger);border:1px solid rgba(220,38,38,.2);}
+.btn-danger:hover{background:rgba(220,38,38,.15);}
+.btn-ok{background:var(--ok-soft);color:var(--ok);border:1px solid rgba(22,163,74,.2);}
+.btn-sm{padding:5px 10px;font-size:11.5px;}
+.btn-xs{padding:3px 8px;font-size:11px;}
+.btn-link{background:none;border:none;color:var(--accent);font-size:12.5px;font-weight:500;padding:0;text-decoration:underline;}
+.btn-link:hover{color:var(--accent2);}
+
+/* TOOLBAR */
+.toolbar{display:flex;align-items:center;gap:9px;margin-bottom:14px;flex-wrap:wrap;}
+.search-box{display:flex;align-items:center;gap:7px;background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;flex:1;min-width:180px;max-width:300px;box-shadow:var(--shadow);}
+.search-box svg{width:13px;height:13px;color:var(--txt3);flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.search-box input{background:none;border:none;color:var(--txt);font-size:13px;width:100%;}
+.search-box input::placeholder{color:var(--txt3);}
+
+/* CHIPS */
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;}
+.chip{display:inline-flex;align-items:center;padding:4px 11px;border-radius:20px;font-size:11.5px;font-weight:500;border:1px solid var(--border);background:var(--bg2);color:var(--txt2);cursor:pointer;transition:all .15s;}
+.chip:hover{border-color:var(--border2);}
+.chip.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}
+
+/* MODAL */
+.overlay{position:fixed;inset:0;background:rgba(15,20,40,.5);display:none;align-items:center;justify-content:center;z-index:500;backdrop-filter:blur(2px);}
+.overlay.open{display:flex;}
+.mbox{background:var(--bg2);border:1px solid var(--border);border-radius:12px;width:100%;max-width:560px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.2);}
+.mbox.lg{max-width:820px;}
+.mbox.xl{max-width:1040px;}
+.mhead{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);}
+.mhead h2{font-size:14px;font-weight:600;color:var(--txt);}
+.mclose{width:28px;height:28px;background:var(--bg3);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--txt2);font-size:17px;line-height:1;border:1px solid var(--border);}
+.mclose:hover{background:var(--bg4);color:var(--txt);}
+.mbody{padding:20px;overflow-y:auto;flex:1;}
+.mfoot{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;background:var(--bg3);border-radius:0 0 12px 12px;}
+
+/* FIELDS */
+.field{margin-bottom:13px;}
+.field label{display:block;font-size:11px;font-weight:600;color:var(--txt2);margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px;}
+.field input,.field select,.field textarea{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:9px 11px;color:var(--txt);font-size:13px;transition:border-color .2s,box-shadow .2s;}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.08);}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:11px;}
+.f3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px;}
+
+/* TOAST */
+#toast-wrap{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:7px;}
+.toast{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:10px 15px;font-size:12.5px;display:flex;align-items:center;gap:9px;box-shadow:var(--shadow2);animation:toastIn .22s ease;color:var(--txt);}
+@keyframes toastIn{from{transform:translateX(14px);opacity:0;}}
+.toast.ok{border-left:3px solid var(--ok);}
+.toast.warn{border-left:3px solid var(--warn);}
+.toast.danger{border-left:3px solid var(--danger);}
+
+/* MISC */
+.mono{font-family:var(--mono);font-size:12px;}
+.placa{font-family:var(--mono);font-size:12px;font-weight:700;background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:2px 7px;letter-spacing:1.5px;color:var(--txt);}
+.empty{text-align:center;padding:48px 20px;color:var(--txt3);}
+.empty svg{width:40px;height:40px;margin:0 auto 12px;display:block;opacity:.3;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
+.empty p{font-size:13px;}
+.spinner{width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;display:inline-block;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.loading-c{display:flex;align-items:center;justify-content:center;gap:10px;padding:36px;color:var(--txt2);font-size:13px;}
+.info-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:16px;}
+.info-item .il{font-size:10px;font-weight:600;color:var(--txt3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;}
+.info-item .iv{font-size:13px;font-weight:500;color:var(--txt);}
+.row-border-ok td:first-child{border-left:3px solid var(--ok);}
+.row-border-warn td:first-child{border-left:3px solid var(--warn);}
+.row-border-danger td:first-child{border-left:3px solid var(--danger);}
+.tabs{display:flex;gap:2px;background:var(--bg3);border-radius:8px;padding:3px;margin-bottom:18px;width:fit-content;border:1px solid var(--border);}
+.tab-btn{padding:6px 14px;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--txt2);background:none;transition:all .15s;}
+.tab-btn.active{background:var(--bg2);color:var(--accent);font-weight:600;box-shadow:var(--shadow);}
+.drop-zone{border:2px dashed var(--border2);border-radius:10px;padding:36px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s;background:var(--bg3);}
+.drop-zone:hover,.drop-zone.drag{border-color:var(--accent);background:var(--accent-soft);}
+.drop-zone svg{width:36px;height:36px;color:var(--txt3);margin-bottom:10px;display:block;margin-left:auto;margin-right:auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
+.drop-zone p{font-size:13px;color:var(--txt2);margin-bottom:4px;}
+.drop-zone span{font-size:11.5px;color:var(--txt3);}
+.sec-hdr{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--txt3);margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border);}
+.alert-box{border-radius:8px;padding:12px 14px;font-size:12.5px;margin-bottom:12px;}
+.alert-warn{background:var(--warn-soft);border:1px solid rgba(217,119,6,.2);color:var(--warn);}
+.alert-ok{background:var(--ok-soft);border:1px solid rgba(22,163,74,.2);color:var(--ok);}
+.alert-danger{background:var(--danger-soft);border:1px solid rgba(220,38,38,.2);color:var(--danger);}
+.alert-info{background:var(--accent-soft);border:1px solid rgba(37,99,235,.15);color:var(--accent);}
+
+/* PDF VIEWER */
+.pdf-viewer{width:100%;height:520px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);}
+
+/* NF CARD clicável */
+.nf-row-click{cursor:pointer;}
+.nf-row-click:hover td{background:var(--accent-soft)!important;}
+
+/* VINCULO */
+.vinculo-chip{display:inline-flex;align-items:center;gap:5px;background:var(--ok-soft);border:1px solid rgba(22,163,74,.25);border-radius:5px;padding:2px 8px;font-size:11px;color:var(--ok);font-weight:600;}
+.sem-vinculo-chip{display:inline-flex;align-items:center;gap:5px;background:var(--warn-soft);border:1px solid rgba(217,119,6,.2);border-radius:5px;padding:2px 8px;font-size:11px;color:var(--warn);font-weight:600;}
+</style>
+</head>
+<body>
+<div id="debug-panel" style="position:fixed;bottom:0;left:0;right:0;background:#1a1a1a;color:#0f0;font-family:monospace;font-size:11px;padding:4px 10px;z-index:99999;max-height:80px;overflow-y:auto;display:none">
+  <strong>DEBUG</strong> <button onclick="document.getElementById('debug-panel').style.display='none'" style="background:red;color:white;border:none;padding:1px 6px;cursor:pointer;margin-left:8px">X</button>
+  <div id="debug-log"></div>
+</div>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="login-logo-icon"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div>
+      <div class="login-logo-name">Fiscal<span>Check</span></div>
+    </div>
+    <div class="login-sub">Auditoria e controle de notas fiscais</div>
+    <div class="fg"><label>Usuário</label><input type="text" id="l-user" placeholder="admin" autocomplete="username"></div>
+    <div class="fg"><label>Senha</label><input type="password" id="l-pass" placeholder="••••••••" autocomplete="current-password"></div>
+    <button class="btn-login" onclick="doLogin()">Entrar</button>
+    <div id="login-err">Usuário ou senha incorretos.</div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <nav id="sidebar">
+    <div class="sb-logo">
+      <div class="sb-logo-icon"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div>
+      <div class="sb-logo-name">Fiscal<span>Check</span></div>
+    </div>
+    <div class="sb-nav">
+      <div class="nav-sec">Principal</div>
+      <div class="nav-item" id="nav-dashboard" onclick="showPage('dashboard')">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        Dashboard
+      </div>
+      <div class="nav-sec">Modulos</div>
+      <div id="mod-nav-area"><!-- modulos dinamicos --></div>
+      <div class="nav-sec">Fiscal</div>
+      <div class="nav-item" id="nav-os" onclick="showPage('os')">
+        <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+        Ordens de Servico
+      </div>
+      <div class="nav-item" id="nav-nfs" onclick="showPage('nfs')">
+        <svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        Notas Fiscais
+      </div>
+      <div class="nav-item" id="nav-confronto" onclick="showPage('confronto')">
+        <svg viewBox="0 0 24 24"><path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+        Confronto NF x OS
+      </div>
+      <div class="nav-sec">Sistema</div>
+      <div class="nav-item" id="nav-importacao" onclick="showPage('importacao')">
+        <svg viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+        Importação
+      </div>
+      <div class="nav-item" id="nav-config" onclick="showPage('config')">
+        <svg viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
+        Configurações
+      </div>
+    </div>
+    <div class="sb-footer">
+      <div class="sb-user">
+        <div class="sb-avatar" id="user-av">A</div>
+        <div class="sb-uinfo">
+          <div class="sb-uname" id="user-nm">Admin</div>
+          <div class="sb-urole">Administrador</div>
+        </div>
+        <button class="btn-logout" onclick="doLogout()" title="Sair">
+          <svg viewBox="0 0 24 24"><path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+        </button>
+      </div>
+    </div>
+  </nav>
+  <main id="main">
+    <div id="page-dashboard" style="display:none"></div>
+    <div id="page-os" style="display:none"></div>
+    <div id="page-nfs" style="display:none"></div>
+    <div id="page-confronto" style="display:none"></div>
+    <div id="page-importacao" style="display:none"></div>
+    <div id="page-config" style="display:none"></div>
+    <div id="page-oficina" style="display:none"></div>
+    <div id="page-funilaria" style="display:none"></div>
+    <div id="page-frotas" style="display:none"></div>
+    <div id="page-alinhador" style="display:none"></div>
+    <div id="page-acessorios" style="display:none"></div>
+  </main>
+</div>
+
+<div class="overlay" id="modal-ov">
+  <div class="mbox" id="modal-box">
+    <div class="mhead"><h2 id="modal-title">-</h2><button class="mclose" onclick="closeModal()">&#215;</button></div>
+    <div class="mbody" id="modal-body"></div>
+    <div class="mfoot" id="modal-foot"></div>
+  </div>
+</div>
+<div id="toast-wrap"></div>
+
+<script>
+function dbg(msg) {
+  console.log('[DBG]', msg);
+  var p = document.getElementById('debug-panel');
+  var l = document.getElementById('debug-log');
+  if(p && l) {
+    p.style.display = 'block';
+    var d = document.createElement('div');
+    d.textContent = new Date().toLocaleTimeString() + ' ' + msg;
+    l.appendChild(d);
+    p.scrollTop = p.scrollHeight;
+  }
+}
+window.onerror = function(msg, src, line, col, err) {
+  dbg('ERROR: ' + msg + ' (L' + line + ')');
+  document.getElementById('debug-panel').style.display='block';
+  console.error('[GLOBAL ERROR]', msg, 'at line', line, err);
+  return false;
+};
+window.addEventListener('unhandledrejection', function(e) {
+  dbg('PROMISE REJECT: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+  console.error('[PROMISE REJECT]', e.reason);
+});
+
+/* ── SUPABASE ─────────────────────────────────────── */
+var SUPA_URL = 'https://ihatqgonudzwojtxqkha.supabase.co';
+var SUPA_KEY = 'sb_publishable_IxOtWl24UgMvVCT7yd_G2g_FOFAs04U';
+var _supa = supabase.createClient(SUPA_URL, SUPA_KEY);
+
+/* ── ESTADO ───────────────────────────────────────── */
+var _user = null;
+var _os = [];
+var _osRows = [];
+var _nfs = [];
+var _cfg = null;
+var _osPag = 0;
+var OS_PER_PAGE = 100;
+var _dbReady = false;
+
+// Módulos configuráveis - definição padrão
+var MODULOS_DEF = [
+  {id:'oficina',   label:'Oficina',   secoes:['MECANICA'],            icone:'wrench',  ativo:true},
+  {id:'funilaria', label:'Funilaria', secoes:['FUNILARIA'],           icone:'car',     ativo:true},
+  {id:'frotas',    label:'Frotas',    secoes:['FROTAS'],              icone:'truck',   ativo:true},
+  {id:'alinhador', label:'Alinhador', secoes:['ALINHAMENTO'],         icone:'target',  ativo:true},
+  {id:'acessorios',label:'Acessorios',secoes:['ACESSORIOS'],          icone:'package', ativo:false}
+];
+
+/* ── SUPABASE DB ──────────────────────────────────── */
+async function dbInit() {
+  // Carregar fornecedores
+  try {
+    var res = await _supa.from('fornecedores').select('*').eq('ativo',true);
+    if (res.data && res.data.length) {
+      _cfg.fornecedores = res.data.map(function(f) {
+        return {
+          id: f.id, nome: f.nome, cnpj: f.cnpj||'',
+          palavras_chave: f.palavras_chave ? f.palavras_chave.split(',').map(function(x){return x.trim();}) : [f.nome.toUpperCase()],
+          regras: {
+            servico_pct_fornecedor: parseFloat(f.servico_pct_fornecedor)||60,
+            pecas_pct_fornecedor:   parseFloat(f.pecas_pct_fornecedor)||5,
+            interno_valor_igual:    f.interno_valor_igual!==false,
+            particular_tem_pecas:   f.particular_tem_pecas===true
+          }
+        };
+      });
+    }
+  } catch(e) { console.warn('fornecedores:', e); }
+
+  // Carregar NFs
+  try {
+    var rn = await _supa.from('nfs').select('*').order('importado_em',{ascending:false});
+    if (rn.data && rn.data.length) {
+      _nfs = rn.data.map(function(n) {
+        // Reconstruir pdfUrl a partir do base64 salvo
+        var pdfUrl = null;
+        var ocrTxt = n.ocr_texto||'';
+        if (ocrTxt.indexOf('PDF_B64:') === 0) {
+          try {
+            var b64 = ocrTxt.substring(8);
+            var binary = atob(b64);
+            var bytes = new Uint8Array(binary.length);
+            for (var i=0;i<binary.length;i++) bytes[i] = binary.charCodeAt(i);
+            var blob = new Blob([bytes], {type:'application/pdf'});
+            pdfUrl = URL.createObjectURL(blob);
+            ocrTxt = ''; // limpar para não poluir
+          } catch(e) { console.warn('Erro reconstruir PDF:', e); }
+        }
+        return {
+          id: n.id,
+          numero: n.numero||'', serie: n.serie||'', data: n.data_emissao||'',
+          cnpj_emitente: n.cnpj_emitente||'', nome_emitente: n.nome_emitente||'',
+          valor_total:    parseFloat(n.valor_total)||0,
+          valor_mo:       parseFloat(n.valor_mo)||0,
+          valor_pecas:    parseFloat(n.valor_pecas)||0,
+          placa:          n.placa||'',
+          modelo_veiculo: n.modelo_veiculo||'',
+          descricao:      n.descricao||'',
+          vencimento:     n.vencimento||'',
+          ocr_texto:      ocrTxt,
+          arquivo:        n.nome_arquivo||'',
+          pdfUrl:         pdfUrl,
+          os_vinculada:   n.os_vinculada||null,
+          status:         n.status||'pendente'
+        };
+      });
+    }
+  } catch(e) { console.warn('nfs:', e); }
+
+  // Carregar OS (linhas agrupadas)
+  try {
+    var ro = await _supa.from('os_linhas').select('*').order('nro_os');
+    if (ro.data && ro.data.length) {
+      _osRows = ro.data.map(function(r) {
+        return {
+          NRO_OS: r.nro_os, TIPO_ITEM: r.tipo_item, TIPO_OS: r.tipo_os,
+          NRO_LANCAMENTO: r.nro_lancamento, TIPO_SERVICO: r.tipo_servico,
+          CONTATO: r.contato, DTA_FIM_FRANQUIA: r.dta_fim_franquia,
+          NRO_NOTA: r.nro_nota, SERIE_NOTA: r.serie_nota,
+          DTA_EMISSAO: r.dta_emissao, DATA: r.data_os,
+          VAL_UNITARIO: String(r.val_unitario||0).replace('.',','),
+          VLR_ITEM: String(r.vlr_item||0).replace('.',','),
+          QUANTIDADE: String(r.quantidade||1),
+          VAL_DESCONTO: String(r.val_desconto||0),
+          NOME_CLIENTE: r.nome_cliente||'', MECANICO: r.mecanico||'',
+          NOME_MECANICO: r.nome_mecanico||'', EQUIPE: r.equipe||'',
+          NOME_EQUIPE: r.nome_equipe||'', SECAO_OFICINA: r.secao_oficina||'',
+          NOME_SECAO: r.nome_secao||'', CATEGORIA_OS: r.categoria_os||'',
+          NOME_CATEGORIA: r.nome_categoria||'', DESCRICAO: r.descricao||'',
+          ITEM: r.item||'', OBSERVACAO: r.observacao||'',
+          DES_DIAGNOSTICO: r.des_diagnostico||''
+        };
+      });
+      _os = agruparOs(_osRows);
+    }
+  } catch(e) { console.warn('os_linhas:', e); }
+
+  _dbReady = true;
+}
+
+async function dbSalvarOsLinhas(rows, nomeArq) {
+  // Salvar relatório
+  var relRes = await _supa.from('relatorios').insert({
+    nome_arquivo: nomeArq,
+    total_linhas: rows.length
+  }).select().single();
+  var relId = relRes.data ? relRes.data.id : null;
+
+  // Inserir linhas em lotes de 500
+  var BATCH = 500;
+  for (var i=0; i<rows.length; i+=BATCH) {
+    var lote = rows.slice(i, i+BATCH).map(function(r) {
+      return {
+        relatorio_id:   relId,
+        nro_os:         r.NRO_OS,
+        tipo_item:      r.TIPO_ITEM,
+        tipo_os:        r.TIPO_OS,
+        nro_lancamento: r.NRO_LANCAMENTO,
+        tipo_servico:   r.TIPO_SERVICO,
+        contato:        r.CONTATO,
+        dta_fim_franquia: r.DTA_FIM_FRANQUIA,
+        nro_nota:       r.NRO_NOTA,
+        serie_nota:     r.SERIE_NOTA,
+        dta_emissao:    r.DTA_EMISSAO,
+        data_os:        r.DATA,
+        val_unitario:   parseVal(r.VAL_UNITARIO),
+        vlr_item:       parseVal(r.VLR_ITEM),
+        quantidade:     parseVal(r.QUANTIDADE)||1,
+        val_desconto:   parseVal(r.VAL_DESCONTO),
+        nome_cliente:   r.NOME_CLIENTE,
+        mecanico:       r.MECANICO,
+        nome_mecanico:  r.NOME_MECANICO,
+        equipe:         r.EQUIPE,
+        nome_equipe:    r.NOME_EQUIPE,
+        secao_oficina:  r.SECAO_OFICINA,
+        nome_secao:     r.NOME_SECAO,
+        categoria_os:   r.CATEGORIA_OS,
+        nome_categoria: r.NOME_CATEGORIA,
+        descricao:      r.DESCRICAO,
+        item:           r.ITEM,
+        observacao:     r.OBSERVACAO,
+        des_diagnostico:r.DES_DIAGNOSTICO
+      };
+    });
+    var ins = await _supa.from('os_linhas').insert(lote);
+    if (ins.error) console.error('Erro lote OS:', ins.error);
+  }
+  // Atualizar total_os no relatório
+  if (relId) {
+    var osCount = agruparOs(rows).length;
+    await _supa.from('relatorios').update({total_os: osCount}).eq('id', relId);
+  }
+}
+
+async function dbSalvarNf(nf) {
+  // Verificar duplicata
+  var check = await _supa.from('nfs').select('id').eq('nome_arquivo', nf.arquivo).maybeSingle();
+  if (check.data) { nf.id = check.data.id; return check; }
+
+  // Salvar PDF como base64 para recuperar depois (sem depender do blob URL)
+  var pdfB64 = '';
+  if (nf._pdfBuf) {
+    try {
+      var bytes = new Uint8Array(nf._pdfBuf);
+      var binary = '';
+      for (var i=0;i<bytes.byteLength;i+=8192) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i,Math.min(i+8192,bytes.byteLength)));
+      }
+      pdfB64 = 'PDF_B64:' + btoa(binary);
+    } catch(e) { console.warn('Erro salvar PDF b64:', e); }
+  }
+
+  var ins = await _supa.from('nfs').insert({
+    numero:         nf.numero,
+    serie:          nf.serie,
+    data_emissao:   nf.data,
+    cnpj_emitente:  nf.cnpj_emitente,
+    nome_emitente:  nf.nome_emitente,
+    valor_total:    nf.valor_total,
+    valor_mo:       nf.valor_mo,
+    valor_pecas:    nf.valor_pecas,
+    placa:          nf.placa,
+    descricao:      String(nf.descricao||'').substring(0,500),
+    nome_arquivo:   nf.arquivo,
+    modelo_veiculo: String(nf.modelo_veiculo||'').substring(0,100),
+    ocr_texto:      pdfB64 || String(nf.ocr_texto||'').substring(0,3000),
+    os_vinculada:   nf.os_vinculada||null,
+    status:         'pendente'
+  }).select().single();
+  if (ins.data) nf.id = ins.data.id;
+  return ins;
+}
+
+async function dbAtualizarVinculo(nf) {
+  if (!nf.id) return;
+  var c = calcConfronto(nf, _os);
+  await _supa.from('nfs').update({
+    os_vinculada: nf.os_vinculada||null,
+    status: c.status
+  }).eq('id', nf.id);
+}
+
+async function dbSalvarFornecedor(forn) {
+  return await _supa.from('fornecedores').insert({
+    nome:                   forn.nome,
+    cnpj:                   forn.cnpj,
+    palavras_chave:         (forn.palavras_chave||[]).join(','),
+    servico_pct_fornecedor: forn.regras.servico_pct_fornecedor,
+    pecas_pct_fornecedor:   forn.regras.pecas_pct_fornecedor,
+    interno_valor_igual:    forn.regras.interno_valor_igual,
+    particular_tem_pecas:   forn.regras.particular_tem_pecas
+  }).select().single();
+}
+
+async function dbAtualizarFornecedor(forn) {
+  if (!forn.id || isNaN(forn.id)) return;
+  await _supa.from('fornecedores').update({
+    palavras_chave:         (forn.palavras_chave||[]).join(','),
+    servico_pct_fornecedor: forn.regras.servico_pct_fornecedor,
+    pecas_pct_fornecedor:   forn.regras.pecas_pct_fornecedor,
+    interno_valor_igual:    forn.regras.interno_valor_igual,
+    particular_tem_pecas:   forn.regras.particular_tem_pecas
+  }).eq('id', forn.id);
+}
+
+async function dbRemoverNf(nf) {
+  if (!nf.id) return;
+  await _supa.from('nfs').delete().eq('id', nf.id);
+}
+
+async function dbLimparOs() {
+  await _supa.from('os_linhas').delete().neq('id', 0);
+  await _supa.from('relatorios').delete().neq('id', 0);
+}
+
+async function dbLimparNfs() {
+  await _supa.from('nfs').delete().neq('id', 0);
+}
+
+/* ── CONFIG PADRÃO ────────────────────────────────── */
+var CFG_DEFAULT = {
+  modulos_ativos: {oficina:true, funilaria:true, frotas:true, alinhador:true, acessorios:false},
+  fornecedores: [
+    {
+      id: 'sm', nome: 'SM Reparações Automotivas', cnpj: '43.678.634/0001-00',
+      palavras_chave: ['SM REPARACOES','SM REPARAÇÕES'],
+      regras: {
+        servico_pct_fornecedor: 60,
+        pecas_pct_fornecedor: 5,
+        interno_valor_igual: true,
+        particular_tem_pecas: false
+      }
+    }
+  ]
+};
+
+/* ── AUTH ─────────────────────────────────────────── */
+function doLogin() {
+  var u = document.getElementById('l-user').value.trim();
+  var p = document.getElementById('l-pass').value;
+  document.getElementById('login-err').style.display = 'none';
+  if (u === 'admin' && p === 'admin123') {
+    _user = {nome:'Administrador',login:'admin',role:'admin'};
+    afterLogin();
+  } else {
+    document.getElementById('login-err').style.display = 'block';
+  }
+}
+document.getElementById('l-pass').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
+function afterLogin() {
+  _cfg = JSON.parse(JSON.stringify(CFG_DEFAULT));
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('user-nm').textContent = _user.nome;
+  document.getElementById('user-av').textContent = _user.nome[0];
+  // Carregar módulos ativos da config
+  if (_cfg && _cfg.modulos_ativos) {
+    MODULOS_DEF.forEach(function(m){
+      if (_cfg.modulos_ativos[m.id] !== undefined) m.ativo = _cfg.modulos_ativos[m.id];
+    });
+  }
+  renderSidebar();
+  showPage('dashboard');
+  S('page-dashboard','<div class="loading-c"><div class="spinner"></div> Carregando dados do servidor...</div>');
+  dbInit().then(function() {
+    renderSidebar();
+    showPage('dashboard');
+  }).catch(function(e) {
+    console.error('dbInit error:', e);
+    renderSidebar();
+    showPage('dashboard');
+  });
+}
+function doLogout() {
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('l-pass').value = '';
+}
+
+/* ── NAVEGAÇÃO ────────────────────────────────────── */
+var PAGES_BASE = ['dashboard','os','nfs','confronto','importacao','config'];
+var PAGES_MOD  = ['oficina','funilaria','frotas','alinhador','acessorios'];
+var PAGES = PAGES_BASE.concat(PAGES_MOD);
+
+function getModulosAtivos() {
+  return MODULOS_DEF.filter(function(m){
+    return _cfg && _cfg.modulos_ativos && _cfg.modulos_ativos[m.id] !== false && m.ativo !== false;
+  });
+}
+
+function renderSidebar() {
+  var modAtivos = getModulosAtivos();
+  var modHtml = modAtivos.map(function(m){
+    var icons = {
+      wrench:'<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>',
+      car:'<path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v9a2 2 0 01-2 2h-2m-4 0a2 2 0 11-4 0 2 2 0 014 0zm6 0a2 2 0 11-4 0 2 2 0 014 0z"/>',
+      truck:'<rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 5v3h-7V8zM5.5 21a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm13 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3z"/>',
+      target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+      package:'<path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>'
+    };
+    return '<div class="nav-item" id="nav-'+m.id+'" onclick="showPage(\''+m.id+'\')">'+
+      '<svg viewBox="0 0 24 24">'+(icons[m.icone]||icons.wrench)+'</svg>'+
+      m.label+
+    '</div>';
+  }).join('');
+
+  // Renderizar nav-items dos módulos
+  var modNav = document.getElementById('mod-nav-area');
+  if (modNav) modNav.innerHTML = modHtml;
+
+  // Criar páginas que não existem
+  modAtivos.forEach(function(m){
+    if (!document.getElementById('page-'+m.id)) {
+      var div = document.createElement('div');
+      div.id = 'page-'+m.id;
+      div.style.display = 'none';
+      document.getElementById('main').appendChild(div);
+    }
+  });
+}
+
+function showPage(p) {
+  dbg('showPage('+p+') called');
+  PAGES.forEach(function(id){
+    var el=document.getElementById('page-'+id);
+    if(el) el.style.display = (id===p)?'':'none';
+    var n=document.getElementById('nav-'+id);
+    if(n) n.classList.toggle('active', id===p);
+  });
+  var fns = {
+    dashboard:renderDash, os:renderOs, nfs:renderNfs,
+    confronto:renderConfronto, importacao:renderImportacao, config:renderConfig,
+    oficina:function(){renderModulo('oficina');},
+    funilaria:function(){renderModulo('funilaria');},
+    frotas:function(){renderModulo('frotas');},
+    alinhador:function(){renderModulo('alinhador');},
+    acessorios:function(){renderModulo('acessorios');}
+  };
+  if (fns[p]) fns[p]();
+}
+
+/* ── TOAST ────────────────────────────────────────── */
+function toast(msg, tipo) {
+  var w=document.getElementById('toast-wrap');
+  var t=document.createElement('div');
+  t.className='toast '+(tipo||'ok');
+  t.textContent=msg;
+  w.appendChild(t);
+  setTimeout(function(){ if(t.parentNode) t.parentNode.removeChild(t); }, 3500);
+}
+
+/* ── MODAL ────────────────────────────────────────── */
+function modal(titulo, corpo, foot, size) {
+  document.getElementById('modal-title').innerHTML=titulo;
+  document.getElementById('modal-body').innerHTML=corpo;
+  document.getElementById('modal-foot').innerHTML=foot||'<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>';
+  document.getElementById('modal-box').className='mbox'+(size?' '+size:'');
+  document.getElementById('modal-ov').classList.add('open');
+}
+function closeModal(){ document.getElementById('modal-ov').classList.remove('open'); }
+document.getElementById('modal-ov').addEventListener('click',function(e){ if(e.target===this) closeModal(); });
+
+/* ── HELPERS ──────────────────────────────────────── */
+function fmt(v){ return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function fmtN(v){ return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function fmtDate(s){ if(!s||s==='30/12/1899') return '-'; if(s.indexOf('/')>-1) return s.split(' ')[0]; try{return new Date(s).toLocaleDateString('pt-BR');}catch(e){return s;} }
+function H(v){ return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function S(id,html){ var el=document.getElementById(id); if(el) el.innerHTML=html; }
+function parseVal(s){ if(!s) return 0; return parseFloat(String(s).replace(',','.').replace(/[^\d.\-]/g,''))||0; }
+
+function badgeTipoOs(t) {
+  var m={E:'<span class="badge b-accent">Externa</span>',I:'<span class="badge b-purple">Interna</span>',G:'<span class="badge b-warn">Garantia</span>',R:'<span class="badge b-neutral">Revisão</span>'};
+  return m[t]||'<span class="badge b-neutral">'+H(t)+'</span>';
+}
+function badgeStatus(s) {
+  var m={ok:'<span class="badge b-ok">OK</span>',diverge:'<span class="badge b-danger">Divergente</span>',pendente:'<span class="badge b-warn">Pendente</span>',sem_os:'<span class="badge b-warn">Sem OS</span>',sem_regra:'<span class="badge b-neutral">Sem regra</span>'};
+  return m[s]||'<span class="badge b-neutral">'+H(s)+'</span>';
+}
+
+/* ── PARSER TXT OS ────────────────────────────────── */
+function parseTxtOs(txt) {
+  var lines = txt.split(/\r?\n/).filter(function(l){ return l.trim(); });
+  var header = lines[0].split(';').map(function(h){ return h.trim(); });
+  var rows = [];
+  for (var i=1;i<lines.length;i++) {
+    var cols = lines[i].split(';');
+    var obj = {};
+    header.forEach(function(h,idx){ obj[h]=(cols[idx]||'').trim(); });
+    if (obj.NRO_OS) rows.push(obj);
+  }
+  return rows;
+}
+
+function agruparOs(rows) {
+  var map = {};
+  rows.forEach(function(r) {
+    var k = r.NRO_OS;
+    if (!map[k]) {
+      map[k] = {
+        nro_os:k, tipo_os:r.TIPO_OS, tipo_servico:r.TIPO_SERVICO,
+        data:r.DATA, cliente:r.NOME_CLIENTE, mecanico:r.NOME_MECANICO,
+        equipe:r.NOME_EQUIPE, secao:r.NOME_SECAO, categoria:r.NOME_CATEGORIA,
+        fat_pecas:0, fat_servico:0, notas_emitidas:new Set(), itens:[]
+      };
+    }
+    var vlr = parseVal(r.VLR_ITEM);
+    if (r.TIPO_ITEM==='P') map[k].fat_pecas+=vlr;
+    else map[k].fat_servico+=vlr;
+    if (r.NRO_NOTA && r.NRO_NOTA!=='0') map[k].notas_emitidas.add(r.NRO_NOTA);
+    map[k].itens.push(r);
+  });
+  // Converter Set para Array para serialização
+  var result = Object.values(map);
+  result.forEach(function(o){
+    o.notas_emitidas = Array.from(o.notas_emitidas||[]);
+    if (!o.itens) o.itens = [];
+  });
+  return result;
+}
+
+/* ── PARSER PDF NF ────────────────────────────────── */
+function parseNfPdf(texto, nomeArq) {
+  var nf = {
+    numero:'', serie:'', data:'', cnpj_emitente:'', nome_emitente:'',
+    valor_total:0, valor_mo:0, valor_pecas:0,
+    placa:'', descricao:'',
+    arquivo:nomeArq, pdfUrl:null,
+    os_vinculada:null  // vínculo manual com OS
+  };
+
+  // Número da NF: busca padrão "NNNN / E" ou "Número / Série ... NNNN E"
+  var mNum = texto.match(/(\d{4,6})\s*[\/\\]\s*E\b/);
+  if (!mNum) mNum = texto.match(/N[uú]mero[\s\S]{0,30}?(\d{4,6})/i);
+  if (mNum) nf.numero = mNum[1].trim();
+
+  // Série
+  var mSerie = texto.match(/(\d{4,6})\s*[\/\\]\s*([A-Z])\b/);
+  if (mSerie) nf.serie = mSerie[2];
+
+  // Data: primeiro DD/MM/YYYY HH:MM no texto
+  var mData = texto.match(/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}/);
+  if (mData) nf.data = mData[1];
+
+  // Emitente: nome após "Nome / Nome Empresarial" na seção do prestador
+  var mNome = texto.match(/EMITENTE PRESTADOR[\s\S]{0,200}?Nome\s*\/\s*Nome Empresarial\s+([^\n]{5,60})/i);
+  if (!mNome) mNome = texto.match(/Nome\s*\/\s*Nome Empresarial\s+([A-Z][^\n]{4,60})/i);
+  if (mNome) nf.nome_emitente = mNome[1].trim();
+
+  // Placa: busca padrão Mercosul (ABC1D23) ou antigo (ABC-1234 / ABC1234)
+  // Busca especificamente na descrição do serviço
+  var descBloco = texto.match(/(?:NOTA FISCAL REFERENTE|VE[IÍ]CULO)[^.]{0,300}/i);
+  if (descBloco) {
+    var pm = descBloco[0].match(/\b([A-Z]{3}[0-9][A-Z][0-9]{2}|[A-Z]{3}[- ]?\d{4})\b/);
+    if (pm) nf.placa = pm[1].replace('-','').replace(' ','');
+  }
+  // Fallback: qualquer placa no texto
+  if (!nf.placa) {
+    var allPlacas = texto.match(/\b([A-Z]{3}[0-9][A-Z][0-9]{2}|[A-Z]{3}\d{4})\b/g);
+    if (allPlacas && allPlacas.length) nf.placa = allPlacas[0];
+  }
+
+  // Valor total: "Valor Líquido da NFSe" ou "Valor total da NFSe"
+  var mVlr = texto.match(/Valor\s+L[ií]quido\s+da\s+NFSe\s+(?:\(R\$\)\s*)?([\d.,]+)/i);
+  if (!mVlr) mVlr = texto.match(/Valor\s+total\s+da\s+NFSe\s+(?:\(R\$\)\s*)?([\d.,]+)/i);
+  if (mVlr) nf.valor_total = parseVal(mVlr[1]);
+
+  // MO: "MÃO DE OBRA R$ X.XXX,XX" ou "MAO DE OBRA R$ X.XXX,XX"
+  var mMo = texto.match(/M[AÃ]O\s+DE\s+OBRA\s+R\$\s*([\d.,]+)/i);
+  if (mMo) nf.valor_mo = parseVal(mMo[1]);
+
+  // Peças: "PEÇAS R$ X.XXX,XX" ou "PECAS R$ X.XXX,XX"
+  var mPc = texto.match(/PE[ÇC]AS\s+R\$\s*([\d.,]+)/i);
+  if (mPc) nf.valor_pecas = parseVal(mPc[1]);
+
+  // Descrição completa do serviço
+  var mDesc = texto.match(/NOTA FISCAL REFERENTE([\s\S]{0,500}?)(?:TRIBUTAÇÃO|DOCUMENTO EMITIDO|$)/i);
+  if (mDesc) nf.descricao = mDesc[1].replace(/\s+/g,' ').trim().substring(0,400);
+
+  return nf;
+}
+
+function extrairTextoPdf(buffer) {
+  var bytes = new Uint8Array(buffer);
+  // Converte bytes para string latin1
+  var raw = '';
+  for (var i=0;i<bytes.length;i++) {
+    raw += String.fromCharCode(bytes[i]);
+  }
+  // Extrai strings entre parênteses (streams de texto PDF)
+  var resultado = '';
+  var re = /\(([^)\\]{1,300}(?:\\.[^)\\]{0,300})*)\)/g;
+  var m;
+  while ((m=re.exec(raw))!==null) {
+    var s = m[1]
+      .replace(/\\n/g,'\n').replace(/\\r/g,'')
+      .replace(/\\t/g,' ').replace(/\\\(/g,'(').replace(/\\\)/g,')')
+      .replace(/\\\\/g,'\\');
+    if (s.trim().length>1) resultado += s+' ';
+  }
+  // Também extrai texto direto (PDFs sem codificação especial)
+  var direct = '';
+  var inText = false;
+  for (var i=0;i<raw.length-2;i++) {
+    if (raw[i]==='B'&&raw[i+1]==='T') { inText=true; continue; }
+    if (raw[i]==='E'&&raw[i+1]==='T') { inText=false; direct+='\n'; continue; }
+    if (inText && raw.charCodeAt(i)>=32 && raw.charCodeAt(i)<127) direct+=raw[i];
+  }
+  return resultado + ' ' + direct;
+}
+
+/* ── LOCALIZAR FORNECEDOR ─────────────────────────── */
+function encontrarFornecedor(nf) {
+  if (!_cfg||!_cfg.fornecedores) return null;
+  var nomeUp = (nf.nome_emitente||'').toUpperCase();
+  var found = null;
+  _cfg.fornecedores.forEach(function(f) {
+    var palavras = f.palavras_chave||[f.nome.toUpperCase()];
+    palavras.forEach(function(p) {
+      if (nomeUp.indexOf(p.toUpperCase())>=0) found=f;
+    });
+  });
+  return found;
+}
+
+/* ── CALCULAR CONFRONTO ───────────────────────────── */
+function calcConfronto(nf, osAgrupadas) {
+  var res = {nf:nf, os:null, status:'sem_os', divergencias:[], forn:null};
+
+  // 1. Vínculo manual tem prioridade
+  var osMatch = null;
+  if (nf.os_vinculada) {
+    osMatch = osAgrupadas.find(function(o){ return o.nro_os===nf.os_vinculada; });
+  }
+
+  // 2. Busca automática por placa na seção de funilaria
+  if (!osMatch && nf.placa) {
+    var placaNorm = nf.placa.replace(/[-\s]/g,'').toUpperCase();
+    osAgrupadas.forEach(function(os) {
+      (os.itens||[]).forEach(function(item) {
+        var desc = (item.DESCRICAO||'').toUpperCase().replace(/[-\s]/g,'');
+        var obs  = (item.OBSERVACAO||'').toUpperCase().replace(/[-\s]/g,'');
+        var it   = (item.ITEM||'').toUpperCase().replace(/[-\s]/g,'');
+        if (desc.indexOf(placaNorm)>=0||obs.indexOf(placaNorm)>=0||it.indexOf(placaNorm)>=0) {
+          if (!osMatch) osMatch=os;
+        }
+      });
+    });
+  }
+
+  // 3. Busca por valor esperado aproximado (+-5% de tolerância) em OS de funilaria
+  if (!osMatch && nf.valor_total>0) {
+    var fornTmp = encontrarFornecedor(nf);
+    if (fornTmp) {
+      var r = fornTmp.regras;
+      osAgrupadas.filter(function(o){ return o.secao==='FUNILARIA'; }).forEach(function(os) {
+        if (osMatch) return;
+        var espMo = os.fat_servico * (r.servico_pct_fornecedor/100);
+        var espPc = os.fat_pecas * (r.pecas_pct_fornecedor/100);
+        var espTotal = espMo + espPc;
+        var tol = espTotal * 0.05;
+        if (Math.abs(nf.valor_total - espTotal) <= tol+1) osMatch=os;
+      });
+    }
+  }
+
+  res.os = osMatch;
+  if (!osMatch) { res.status='sem_os'; return res; }
+
+  var forn = encontrarFornecedor(nf);
+  res.forn = forn;
+  if (!forn) { res.status='sem_regra'; return res; }
+
+  var r = forn.regras;
+  var tipoOs = osMatch.tipo_os;
+  var esperadoMo, esperadoPc;
+
+  if (tipoOs==='I' && r.interno_valor_igual) {
+    // Interno: NF deve ser igual ao valor da OS
+    esperadoMo = osMatch.fat_servico;
+    esperadoPc = osMatch.fat_pecas;
+  } else {
+    esperadoMo = osMatch.fat_servico * (r.servico_pct_fornecedor/100);
+    if (tipoOs==='E') {
+      esperadoPc = osMatch.fat_pecas * (r.pecas_pct_fornecedor/100);
+    } else {
+      // Particular sem direito a peças
+      esperadoPc = r.particular_tem_pecas ? osMatch.fat_pecas*(r.pecas_pct_fornecedor/100) : 0;
+    }
+  }
+
+  var esperadoTotal = esperadoMo + esperadoPc;
+  var difTotal = nf.valor_total - esperadoTotal;
+  var difMo = (nf.valor_mo>0) ? (nf.valor_mo - esperadoMo) : null;
+  var difPc = (nf.valor_pecas>0) ? (nf.valor_pecas - esperadoPc) : null;
+
+  res.esperado_mo = esperadoMo;
+  res.esperado_pc = esperadoPc;
+  res.esperado_total = esperadoTotal;
+  res.dif_total = difTotal;
+  res.dif_mo = difMo;
+  res.dif_pc = difPc;
+
+  if (Math.abs(difTotal)<0.10) res.status='ok';
+  else { res.status='diverge'; res.divergencias.push({campo:'Total',nf:nf.valor_total,esperado:esperadoTotal,dif:difTotal}); }
+  return res;
+}
+
+/* ════════════════ DASHBOARD ════════════════ */
+function renderDash() {
+  var totalOs=_os.length, totalNfs=_nfs.length;
+  var fatTotal=0,fatPc=0,fatMo=0;
+  _os.forEach(function(o){ fatTotal+=o.fat_pecas+o.fat_servico; fatPc+=o.fat_pecas; fatMo+=o.fat_servico; });
+  var confrontos=_nfs.map(function(n){ return calcConfronto(n,_os); });
+  var nfOk=confrontos.filter(function(c){return c.status==='ok';}).length;
+  var nfDiv=confrontos.filter(function(c){return c.status==='diverge';}).length;
+  var nfSemOs=confrontos.filter(function(c){return c.status==='sem_os';}).length;
+  var difAcum=confrontos.reduce(function(a,c){return a+(c.dif_total||0);},0);
+
+  var secoes={};
+  _os.forEach(function(o){ var s=o.secao||'?'; if(!secoes[s]){secoes[s]={count:0,fat:0};} secoes[s].count++; secoes[s].fat+=o.fat_pecas+o.fat_servico; });
+
+  S('page-dashboard',
+    '<div class="ph"><h1>Dashboard</h1><p>Visão geral de OS importadas e auditorias de NF</p></div>'+
+    '<div class="kpi-grid">'+
+      '<div class="kpi"><div class="kpi-lbl">OS Importadas</div><div class="kpi-val c-accent">'+totalOs+'</div><div class="kpi-sub">ordens agrupadas</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Faturamento OS</div><div class="kpi-val" style="font-size:17px">'+fmt(fatTotal)+'</div><div class="kpi-sub">Peças + Serviços</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">NFs Importadas</div><div class="kpi-val c-accent">'+totalNfs+'</div><div class="kpi-sub">via PDF</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">NFs OK</div><div class="kpi-val c-ok">'+nfOk+'</div><div class="kpi-sub">conferidas</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">NFs Divergentes</div><div class="kpi-val c-danger">'+nfDiv+'</div><div class="kpi-sub">requerem atenção</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Sem OS vinculada</div><div class="kpi-val c-warn">'+nfSemOs+'</div><div class="kpi-sub">vincular manualmente</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Diferença Total</div><div class="kpi-val '+(Math.abs(difAcum)<0.1?'c-ok':difAcum>0?'c-danger':'c-warn')+'" style="font-size:17px">'+fmt(difAcum)+'</div><div class="kpi-sub">'+(difAcum>0.1?'cobrança acima':difAcum<-0.1?'cobrança abaixo':'em equilíbrio')+'</div></div>'+
+    '</div>'+
+    (totalOs===0?
+      '<div class="card"><div class="empty"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/></svg><p>Nenhuma OS importada. <a href="#" onclick="showPage(\'importacao\');return false">Ir para Importação</a></p></div></div>'
+    :
+      '<div class="card">'+
+        '<div class="card-title">Faturamento por seção</div>'+
+        '<div class="tbl-wrap"><table><thead><tr><th>Seção</th><th>OS</th><th>Faturamento</th></tr></thead><tbody>'+
+        Object.keys(secoes).sort().map(function(s){
+          return '<tr><td><strong>'+H(s)+'</strong></td><td>'+secoes[s].count+'</td><td class="mono">'+fmt(secoes[s].fat)+'</td></tr>';
+        }).join('')+
+        '</tbody></table></div>'+
+      '</div>'
+    )
+  );
+}
+
+/* ════════════════ OS ════════════════ */
+function renderOs() {
+  S('page-os',
+    '<div class="ph ph-row">'+
+      '<div><h1>Ordens de Serviço</h1><p>'+_os.length+' OS — '+_osRows.length+' linhas importadas</p></div>'+
+      '<button class="btn btn-ghost btn-sm" onclick="showPage(\'importacao\')">'+
+        '<svg viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>Importar TXT'+
+      '</button>'+
+    '</div>'+
+    '<div class="toolbar">'+
+      '<div class="search-box">'+
+        '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'+
+        '<input type="text" id="os-q" placeholder="OS, cliente, mecânico..." oninput="osRefresh()">'+
+      '</div>'+
+      '<select id="os-tipo" onchange="osRefresh()" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;box-shadow:var(--shadow)">'+
+        '<option value="">Todos os tipos</option><option value="E">Externa</option><option value="I">Interna</option><option value="G">Garantia</option><option value="R">Revisão</option>'+
+      '</select>'+
+      '<select id="os-secao" onchange="osRefresh()" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;box-shadow:var(--shadow)">'+
+        '<option value="">Todas as seções</option><option value="FUNILARIA">Funilaria</option><option value="MECANICA">Mecânica</option><option value="ALINHAMENTO">Alinhamento</option><option value="ACESSORIOS">Acessórios</option><option value="FROTAS">Frotas</option>'+
+      '</select>'+
+    '</div>'+
+    '<div class="card" style="padding:0">'+
+      '<div class="tbl-wrap"><table>'+
+        '<thead><tr><th>OS</th><th>Data</th><th>Tipo</th><th>Seção</th><th>Cliente</th><th>Mecânico</th><th>Peças</th><th>Serviços</th><th>Total</th><th></th></tr></thead>'+
+        '<tbody id="os-tbody"></tbody>'+
+      '</table></div>'+
+      '<div id="os-pag" style="padding:12px 14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--txt2)"></div>'+
+    '</div>'
+  );
+  osRefresh();
+}
+
+function osRefresh() {
+  var q=((document.getElementById('os-q')||{}).value||'').toLowerCase();
+  var tipo=((document.getElementById('os-tipo')||{}).value||'');
+  var secao=((document.getElementById('os-secao')||{}).value||'');
+  var lista=_os.filter(function(o){
+    return (!q||(o.nro_os||'').indexOf(q)>=0||(o.cliente||'').toLowerCase().indexOf(q)>=0||(o.mecanico||'').toLowerCase().indexOf(q)>=0)
+      && (!tipo||o.tipo_os===tipo)
+      && (!secao||o.secao===secao);
+  });
+  if (!lista.length) { S('os-tbody','<tr><td colspan="10"><div class="empty"><p>Nenhuma OS encontrada'+(_os.length===0?' — <a href="#" onclick="showPage(\'importacao\');return false">Importar</a>':'')+'</p></div></td></tr>'); S('os-pag',''); return; }
+  var start=_osPag*OS_PER_PAGE;
+  if (start>=lista.length) { _osPag=0; start=0; }
+  var pag=lista.slice(start,start+OS_PER_PAGE);
+  S('os-tbody', pag.map(function(o){
+    var total=o.fat_pecas+o.fat_servico;
+    return '<tr style="cursor:pointer" onclick="modalOsResumo(\''+H(o.nro_os)+'\')">'+' '+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(o.nro_os)+'</span></td>'+
+      '<td style="white-space:nowrap">'+fmtDate(o.data)+'</td>'+
+      '<td>'+badgeTipoOs(o.tipo_os)+'</td>'+
+      '<td><span class="badge b-neutral" style="font-size:10px">'+H(o.secao||'')+'</span></td>'+
+      '<td style="max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px">'+H(o.cliente)+'</td>'+
+      '<td style="font-size:11.5px;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H((o.mecanico||'').split('/')[0].trim())+'</td>'+
+      '<td class="mono '+(o.fat_pecas>0?'c-accent':'')+'">'+fmt(o.fat_pecas)+'</td>'+
+      '<td class="mono '+(o.fat_servico>0?'c-ok':'')+'">'+fmt(o.fat_servico)+'</td>'+
+      '<td class="mono" style="font-weight:600">'+fmt(total)+'</td>'+
+      '<td><button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();modalOsDetalhe(\''+H(o.nro_os)+'\')">Ver</button></td>'+
+    '</tr>';
+  }).join(''));
+  var total=lista.length, pages=Math.ceil(total/OS_PER_PAGE);
+  var pagHtml='<span>'+( start+1)+'-'+Math.min(start+OS_PER_PAGE,total)+' de '+total+'</span>';
+  if (pages>1) {
+    pagHtml+='<div style="display:flex;gap:4px;margin-left:auto">';
+    for(var i=0;i<Math.min(pages,10);i++) pagHtml+='<button class="btn btn-ghost btn-xs'+(i===_osPag?' active':'')+'" onclick="_osPag='+i+';osRefresh()">'+(i+1)+'</button>';
+    pagHtml+='</div>';
+  }
+  S('os-pag',pagHtml);
+}
+
+/* ── MODAL RESUMO OS (clique na linha) ── */
+function modalOsResumo(nro) {
+  var os=_os.find(function(o){return o.nro_os===nro;});
+  if(!os) return;
+  var total=os.fat_pecas+os.fat_servico;
+  var nfsVinc=_nfs.filter(function(n){return n.os_vinculada===nro;});
+  var nfsHtml=nfsVinc.length
+    ? nfsVinc.map(function(n){return '<div class="vinculo-chip">NF '+H(n.numero)+'</div>';}).join(' ')
+    : '<span class="sem-vinculo-chip">Sem NF vinculada</span>';
+  modal('Resumo OS '+H(nro),
+    '<div class="info-row">'+
+      '<div class="info-item"><div class="il">Data</div><div class="iv">'+fmtDate(os.data)+'</div></div>'+
+      '<div class="info-item"><div class="il">Tipo</div><div class="iv">'+badgeTipoOs(os.tipo_os)+'</div></div>'+
+      '<div class="info-item"><div class="il">Seção</div><div class="iv">'+H(os.secao||'')+'</div></div>'+
+      '<div class="info-item"><div class="il">Cliente</div><div class="iv" style="font-size:12px">'+H(os.cliente)+'</div></div>'+
+      '<div class="info-item"><div class="il">Mecânico</div><div class="iv" style="font-size:12px">'+H((os.mecanico||'').split('/')[0].trim())+'</div></div>'+
+      '<div class="info-item"><div class="il">NFs vinculadas</div><div class="iv">'+nfsHtml+'</div></div>'+
+    '</div>'+
+    '<div class="f3" style="margin-bottom:16px">'+
+      '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Peças</div><div class="kpi-val c-accent" style="font-size:17px">'+fmt(os.fat_pecas)+'</div></div>'+
+      '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Serviços</div><div class="kpi-val c-ok" style="font-size:17px">'+fmt(os.fat_servico)+'</div></div>'+
+      '<div class="kpi" style="padding:13px"><div class="kpi-lbl">Total</div><div class="kpi-val" style="font-size:17px">'+fmt(total)+'</div></div>'+
+    '</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>'+
+    '<button class="btn btn-primary btn-sm" id="btn-ver-os-det">Ver OS completa</button>'
+  );
+  // Listener para botão Ver OS completa
+  setTimeout(function(){
+    var btn = document.getElementById('btn-ver-os-det');
+    if(btn) btn.onclick = function(){ closeModal(); modalOsDetalhe(nro); };
+  }, 0);
+}
+
+/* ── MODAL OS COMPLETA com abas Ordem + Valorização ── */
+function modalOsDetalhe(nro) {
+  var os=_os.find(function(o){return o.nro_os===nro;});
+  if(!os) return;
+  var total=os.fat_pecas+os.fat_servico;
+  var nfsVinc=_nfs.filter(function(n){return n.os_vinculada===nro;});
+  // Separar peças e serviços
+  var itensPecas=os.itens.filter(function(it){return it.TIPO_ITEM==='P';});
+  var itensServ=os.itens.filter(function(it){return it.TIPO_ITEM!=='P';});
+  // Metadados do primeiro item
+  var meta=os.itens[0]||{};
+  var placa=meta.CONTATO||'';
+  var nroNota=meta.NRO_NOTA||'';
+  var serie=meta.SERIE_NOTA||'';
+  var dtaEmissao=meta.DTA_EMISSAO||'';
+  var nfsHtml=nfsVinc.length
+    ? nfsVinc.map(function(n){return '<div class="vinculo-chip">NF '+H(n.numero)+'</div>';}).join(' ')
+    : '<span class="sem-vinculo-chip">Sem NF vinculada</span>';
+
+  // ── DOCUMENTO ORDEM DE SERVIÇO ──
+  var docOs =
+    '<div style="font-family:Arial,sans-serif;font-size:11.5px;color:#111;max-width:760px">'+
+    // Cabeçalho
+    '<div style="border:2px solid #333;padding:10px 14px;margin-bottom:0">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'+
+        '<div>'+
+          '<div style="font-weight:700;font-size:13px">AUTOMEC COMERCIAL DE VEÍCULOS LTDA</div>'+
+          '<div style="font-size:10px;color:#555">PRESIDENTE VARGAS, 2471 — INDAIATUBA / SP</div>'+
+        '</div>'+
+        '<div style="text-align:right">'+
+          '<div style="font-size:10px">Data: '+new Date().toLocaleDateString('pt-BR')+'</div>'+
+        '</div>'+
+      '</div>'+
+      '<div style="background:#1a3a6e;color:#fff;text-align:center;padding:5px;font-weight:700;font-size:13px;margin-bottom:6px">'+
+        'ORDEM DE SERVIÇO — '+H(nro)+'&nbsp;&nbsp;&nbsp;CONSULTOR: '+H((os.mecanico||'').split('/')[0].trim())+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px">'+
+        '<div><span style="font-weight:600">Tipo:</span> '+badgeTipoOs(os.tipo_os)+'</div>'+
+        '<div><span style="font-weight:600">Depto:</span> '+H(os.secao||'')+'</div>'+
+        '<div><span style="font-weight:600">Data OS:</span> '+fmtDate(os.data)+'</div>'+
+      '</div>'+
+    '</div>'+
+    // Dados cliente
+    '<div style="border:1px solid #999;border-top:none;padding:8px 14px;margin-bottom:0">'+
+      '<div style="font-weight:700;font-size:10px;text-transform:uppercase;color:#555;margin-bottom:4px">Dados do Cliente</div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">'+
+        '<div><span style="font-weight:600">Cliente:</span> '+H(os.cliente)+'</div>'+
+        '<div><span style="font-weight:600">Equipe:</span> '+H(os.equipe||'')+'</div>'+
+        '<div><span style="font-weight:600">Categoria:</span> '+H(os.categoria||'')+'</div>'+
+        '<div><span style="font-weight:600">NF emitida:</span> '+H(nroNota)+(serie?' / Série '+H(serie):'')+'</div>'+
+      '</div>'+
+    '</div>'+
+    // Serviços
+    (itensServ.length?
+    '<div style="border:1px solid #999;border-top:none;padding:8px 14px;margin-bottom:0">'+
+      '<div style="font-weight:700;font-size:10px;text-transform:uppercase;color:#555;margin-bottom:4px">Serviços</div>'+
+      '<table style="width:100%;font-size:11px;border-collapse:collapse">'+
+        '<tr style="background:#eee"><th style="padding:3px 6px;text-align:left;border:1px solid #ccc">Código</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:left">Descrição</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:right">Qtd</th><th style="border:1px solid #ccc;padding:3px 6px;text-align:right">Valor</th></tr>'+
+        itensServ.map(function(it){
+          return '<tr><td style="padding:3px 6px;border:1px solid #ccc">'+H(it.ITEM)+'</td><td style="border:1px solid #ccc;padding:3px 6px">'+H(it.DESCRICAO)+'</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right">'+H(it.QUANTIDADE)+'</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(parseVal(it.VLR_ITEM))+'</td></tr>';
+        }).join('')+
+        '<tr style="background:#f5f5f5;font-weight:600"><td colspan="3" style="padding:3px 6px;border:1px solid #ccc;text-align:right">Total Serviços:</td><td style="border:1px solid #ccc;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(os.fat_servico)+'</td></tr>'+
+      '</table>'+
+    '</div>'
+    : '')+
+    // Assinatura
+    '<div style="border:1px solid #999;border-top:none;padding:10px 14px;display:flex;justify-content:space-between;margin-top:0">'+
+      '<div style="border-top:1px solid #333;width:220px;padding-top:4px;text-align:center;font-size:10px">Assinatura do Cliente</div>'+
+      '<div style="border-top:1px solid #333;width:220px;padding-top:4px;text-align:center;font-size:10px">Nome Legível / Telefone</div>'+
+      '<div style="border-top:1px solid #333;width:120px;padding-top:4px;text-align:center;font-size:10px">CPF</div>'+
+    '</div>'+
+    '</div>';
+
+  // ── DOCUMENTO VALORIZAÇÃO ──
+  var docVal =
+    '<div style="font-family:Arial,sans-serif;font-size:11.5px;color:#111;max-width:760px">'+
+    '<div style="border:2px solid #333;padding:10px 14px;margin-bottom:0">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
+        '<div>'+
+          '<div style="font-weight:700;font-size:12px">AUTOMEC COM. DE VEÍCULOS LTDA</div>'+
+          '<div style="font-size:10px;color:#555">Valorização da Ordem de Serviço</div>'+
+        '</div>'+
+        '<div style="text-align:right;font-size:10px">'+
+          '<div>Página: 1</div><div>Data: '+new Date().toLocaleDateString('pt-BR')+'</div>'+
+        '</div>'+
+      '</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:10.5px;background:#f0f0f0;padding:6px;border-radius:4px">'+
+        '<div><strong>Nro. O.S.:</strong> '+H(nro)+'</div>'+
+        '<div><strong>Emissão:</strong> '+fmtDate(dtaEmissao)+'</div>'+
+        '<div><strong>Tipo:</strong> '+H(meta.TIPO_SERVICO||'')+'</div>'+
+        '<div><strong>Depto:</strong> '+H(os.secao||'')+'</div>'+
+        '<div><strong>Consultor:</strong> '+H((os.mecanico||'').split('/')[0].trim())+'</div>'+
+        '<div><strong>Categoria:</strong> '+H(os.categoria||'')+'</div>'+
+        '<div><strong>NF:</strong> '+H(nroNota)+'</div>'+
+        '<div><strong>Série:</strong> '+H(serie)+'</div>'+
+      '</div>'+
+      '<div style="margin-top:6px;font-size:10.5px">'+
+        '<strong>Cliente:</strong> '+H(os.cliente)+'&nbsp;&nbsp;&nbsp;'+
+        '<strong>Equipe:</strong> '+H(os.equipe||'')+'&nbsp;&nbsp;&nbsp;'+
+        '<strong>NFs vinculadas:</strong> '+nfsVinc.map(function(n){return 'NF '+n.numero;}).join(', ')+'&nbsp;'+
+      '</div>'+
+    '</div>'+
+    // Tabela itens
+    '<div style="border:1px solid #999;border-top:none">'+
+      '<table style="width:100%;font-size:10.5px;border-collapse:collapse">'+
+        '<thead><tr style="background:#ddd">'+
+          '<th style="padding:4px 6px;border:1px solid #bbb;text-align:left">Código</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">T</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">Descrição</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:left">GD</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Qtd</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Vl. Unit.</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">% Desc.</th>'+
+          '<th style="border:1px solid #bbb;padding:4px 6px;text-align:right">Total Item</th>'+
+        '</tr></thead><tbody>'+
+        os.itens.map(function(it){
+          return '<tr>'+
+            '<td style="padding:3px 6px;border:1px solid #ddd;font-family:monospace;font-size:10px">'+H(it.ITEM)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:center"><span style="font-weight:600;color:'+(it.TIPO_ITEM==='P'?'#1d4ed8':'#16a34a')+'">'+H(it.TIPO_ITEM)+'</span></td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px">'+H(it.DESCRICAO)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:center">'+H(it.NRO_LANCAMENTO||'')+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right">'+H(it.QUANTIDADE)+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right;font-family:monospace">'+fmt(parseVal(it.VAL_UNITARIO))+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right">'+H(it.VAL_DESCONTO||'0')+'</td>'+
+            '<td style="border:1px solid #ddd;padding:3px 6px;text-align:right;font-family:monospace;font-weight:600">'+fmt(parseVal(it.VLR_ITEM))+'</td>'+
+          '</tr>';
+        }).join('')+
+        '</tbody>'+
+        '<tfoot>'+
+          '<tr style="background:#f5f5f5"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:600">Total de Peças:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;color:#1d4ed8">'+fmt(os.fat_pecas)+'</td></tr>'+
+          '<tr style="background:#f5f5f5"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:600">Total de Serviços:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;color:#16a34a">'+fmt(os.fat_servico)+'</td></tr>'+
+          '<tr style="background:#e8f0fe"><td colspan="7" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-weight:700;font-size:12px">Total Geral:</td><td style="border:1px solid #bbb;padding:4px 8px;text-align:right;font-family:monospace;font-weight:700;font-size:13px">'+fmt(total)+'</td></tr>'+
+        '</tfoot>'+
+      '</table>'+
+    '</div>'+
+    '</div>';
+
+  // ── MONTAR MODAL COM ABAS ──
+  modal('OS '+H(nro)+' — '+H(os.cliente||''),
+    '<div class="tabs" style="margin-bottom:14px">'+
+      '<button class="tab-btn active" id="ostab-os" onclick="osTabSwitch(\'os\')">Ordem de Servico</button>'+
+      '<button class="tab-btn" id="ostab-val" onclick="osTabSwitch(\'val\')">Valorizacao</button>'+
+    '</div>'+
+    '<div id="ostab-os-content">'+docOs+'</div>'+
+    '<div id="ostab-val-content" style="display:none">'+docVal+'</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>',
+    'xl'
+  );
+}
+
+function osTabSwitch(tab) {
+  document.getElementById('ostab-os-content').style.display  = (tab==='os')?'':'none';
+  document.getElementById('ostab-val-content').style.display = (tab==='val')?'':'none';
+  document.getElementById('ostab-os').classList.toggle('active',  tab==='os');
+  document.getElementById('ostab-val').classList.toggle('active', tab==='val');
+}
+
+/* ════════════════ NFs ════════════════ */
+var _nfFiltroStatus = 'todos';
+var _nfFiltroMes = '';
+
+function renderNfs() {
+  dbg("renderNfs called nfs="+_nfs.length+" os="+_os.length);
+  var total = _nfs.length;
+  var nOk=0,nDiv=0,nSemOs=0,totalNf=0,totalDif=0;
+  _nfs.forEach(function(n){
+    totalNf+=(n.valor_total||0);
+    try {
+      var c=calcConfronto(n,_os);
+      if(c.status==='ok') nOk++;
+      else if(c.status==='diverge'){nDiv++;totalDif+=(c.dif_total||0);}
+      else nSemOs++;
+    } catch(e){ nSemOs++; }
+  });
+  var mesesSet={};
+  _nfs.forEach(function(n){ var m=(n.data||'').substring(3,10); if(m&&m.length===7) mesesSet[m]=true; });
+  var meses=Object.keys(mesesSet).sort(function(a,b){
+    var pa=a.split('/'),pb=b.split('/'); return (pa[1]+pa[0]).localeCompare(pb[1]+pb[0]);
+  });
+  var mesOptsHtml='<option value="">Todos os meses</option>';
+  meses.forEach(function(m){ mesOptsHtml+='<option value="'+m+'"'+(m===_nfFiltroMes?' selected':'')+'>'+m+'</option>'; });
+
+  function kpiBorder(st){ return _nfFiltroStatus===st?'border:2px solid var(--'+(st==='ok'?'ok':st==='diverge'?'danger':st==='sem_os'?'warn':'accent')+')'+'':''; }
+
+  S('page-nfs',
+    '<div class="ph ph-row">'+
+      '<div><h1>Notas Fiscais</h1><p>'+total+' NFs importadas</p></div>'+
+      '<button id="nf-btn-imp" class="btn btn-primary btn-sm">Importar PDF</button>'+
+    '</div>'+
+    (total===0
+      ? '<div class="card"><div class="empty"><p>Nenhuma NF. <button id="nf-lnk-imp" class="btn btn-ghost btn-sm">Ir para Importacao</button></p></div></div>'
+      :
+        '<div id="nf-kpi-area" class="kpi-grid" style="margin-bottom:18px">'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('todos')+'" data-nfs="todos"><div class="kpi-lbl">Total NFs</div><div class="kpi-val c-accent">'+total+'</div><div class="kpi-sub">'+fmt(totalNf)+'</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('ok')+'" data-nfs="ok"><div class="kpi-lbl">OK</div><div class="kpi-val c-ok">'+nOk+'</div><div class="kpi-sub">'+(total>0?Math.round(nOk/total*100):0)+'% conferidas</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('diverge')+'" data-nfs="diverge"><div class="kpi-lbl">Divergentes</div><div class="kpi-val c-danger">'+nDiv+'</div><div class="kpi-sub">'+fmt(Math.abs(totalDif))+' dif.</div></div>'+
+          '<div class="kpi" style="cursor:pointer;'+kpiBorder('sem_os')+'" data-nfs="sem_os"><div class="kpi-lbl">Sem OS</div><div class="kpi-val c-warn">'+nSemOs+'</div><div class="kpi-sub">vincular manualmente</div></div>'+
+        '</div>'+
+        '<div class="toolbar" style="margin-bottom:14px">'+
+          '<select id="nf-mes-sel" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;">'+mesOptsHtml+'</select>'+
+          '<div class="search-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'+
+          '<input type="text" id="nf-q" placeholder="NF, placa, emitente..."></div>'+
+        '</div>'+
+        '<div class="card" style="padding:0"><div class="tbl-wrap"><table>'+
+          '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>Modelo</th><th>MO</th><th>Pecas</th><th>Total</th><th>OS Vinc.</th><th>Status</th></tr></thead>'+
+          '<tbody id="nf-tbody"></tbody>'+
+        '</table></div></div>'
+    )
+  );
+  // Attach events after DOM is ready
+  var e1=document.getElementById('nf-btn-imp'); if(e1) e1.onclick=function(){showPage('importacao');};
+  var e2=document.getElementById('nf-lnk-imp'); if(e2) e2.onclick=function(){showPage('importacao');};
+  var e3=document.getElementById('nf-mes-sel'); if(e3) e3.onchange=function(){nfSetMes(this.value);};
+  var e4=document.getElementById('nf-q'); if(e4) e4.oninput=function(){nfRenderRows();};
+  var e5=document.getElementById('nf-kpi-area');
+  if(e5) e5.onclick=function(ev){
+    var card=ev.target.closest('[data-nfs]');
+    if(card) nfSetStatus(card.getAttribute('data-nfs'));
+  };
+  if(total>0) nfRenderRows();
+}
+
+function nfSetStatus(status) { _nfFiltroStatus=status; renderNfs(); }
+function nfSetMes(m) { _nfFiltroMes=m; nfRenderRows(); }
+
+function nfRenderRows() {
+  var q = ((document.getElementById('nf-q')||{}).value||'').toLowerCase();
+  var confrontos = _nfs.map(function(n,i){ return {c:calcConfronto(n,_os),idx:i,nf:n}; });
+  var filtrados = confrontos.filter(function(x){
+    var n=x.nf, mes=(n.data||'').substring(3,10);
+    return (!_nfFiltroMes||mes===_nfFiltroMes) &&
+      (_nfFiltroStatus==='todos'||x.c.status===_nfFiltroStatus) &&
+      (!q||(n.numero||'').toLowerCase().indexOf(q)>=0||
+          (n.placa||'').toLowerCase().indexOf(q)>=0||
+          (n.nome_emitente||'').toLowerCase().indexOf(q)>=0||
+          (n.modelo_veiculo||'').toLowerCase().indexOf(q)>=0);
+  });
+  if (!filtrados.length) {
+    S('nf-tbody','<tr><td colspan="10"><div class="empty"><p>Nenhuma NF neste filtro.</p></div></td></tr>');
+    return;
+  }
+  S('nf-tbody', filtrados.map(function(x){
+    var c=x.c, nf=x.nf, idx=x.idx;
+    var rowCls=c.status==='ok'?'row-border-ok':c.status==='diverge'?'row-border-danger':'row-border-warn';
+    var vincHtml=c.os
+      ? '<span class="vinculo-chip" style="cursor:pointer" onclick="event.stopPropagation();modalOsResumo(\''+H(c.os.nro_os)+'\')">' +H(c.os.nro_os)+'</span>'
+      : '<span class="sem-vinculo-chip">--</span>';
+    return '<tr class="'+rowCls+' nf-row-click" onclick="modalNfDetalhe('+idx+')" title="Clique para ver detalhes e PDF">'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
+      '<td style="white-space:nowrap">'+H(nf.data)+'</td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px;max-width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.modelo_veiculo||'--')+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_mo)+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_pecas)+'</td>'+
+      '<td class="mono" style="font-weight:600">'+fmt(nf.valor_total)+'</td>'+
+      '<td>'+vincHtml+'</td>'+
+      '<td>'+badgeStatus(c.status)+'</td>'+
+    '</tr>';
+  }).join(''));
+}
+
+function modalNfDetalhe(idx) {
+  var nf=_nfs[idx];
+  if(!nf) return;
+  var c=calcConfronto(nf,_os);
+
+  var osOpts='<option value="">-- sem vinculo --</option>';
+  _os.filter(function(o){return o.secao==='FUNILARIA';}).forEach(function(o){
+    var sel=(nf.os_vinculada===o.nro_os)?'selected':'';
+    var total=fmt(o.fat_pecas+o.fat_servico);
+    osOpts+='<option value="'+H(o.nro_os)+'" '+sel+'>OS '+H(o.nro_os)+' | '+fmtDate(o.data)+' | '+total+'</option>';
+  });
+
+  var difHtml='';
+  if (c.status==='sem_os') {
+    difHtml='<div class="alert-box alert-warn">Nenhuma OS encontrada automaticamente. Vincule manualmente abaixo.</div>';
+  } else if (c.status==='sem_regra') {
+    difHtml='<div class="alert-box alert-info">Fornecedor sem regra contratual cadastrada. Configure em <a href="#" onclick="closeModal();showPage(\'config\')">Configurações</a>.</div>';
+  } else {
+    var difCls=Math.abs(c.dif_total)<0.10?'c-ok':c.dif_total>0?'c-danger':'c-warn';
+    difHtml=
+      '<div class="f3" style="margin-bottom:12px">'+
+        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">MO esperada</div><div class="kpi-val c-ok" style="font-size:15px">'+fmt(c.esperado_mo)+'</div><div class="kpi-sub">'+c.forn.regras.servico_pct_fornecedor+'% do serviço</div></div>'+
+        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">Peças esperadas</div><div class="kpi-val c-accent" style="font-size:15px">'+fmt(c.esperado_pc)+'</div><div class="kpi-sub">'+c.forn.regras.pecas_pct_fornecedor+'% das peças</div></div>'+
+        '<div class="kpi" style="padding:12px"><div class="kpi-lbl">Total esperado</div><div class="kpi-val" style="font-size:15px">'+fmt(c.esperado_total)+'</div></div>'+
+      '</div>'+
+      '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;text-align:center;margin-bottom:12px">'+
+        '<div class="kpi-lbl" style="margin-bottom:5px">Diferença (NF − Esperado)</div>'+
+        '<div class="'+difCls+'" style="font-size:26px;font-weight:700;font-family:var(--mono)">'+(c.dif_total>0?'+ ':'')+fmt(c.dif_total)+'</div>'+
+        '<div style="margin-top:7px">'+badgeStatus(c.status)+'</div>'+
+      '</div>';
+  }
+
+  // PDF viewer
+  var ocrHtml = '';
+  if (nf.ocr_texto && nf.ocr_texto.length > 10) {
+    ocrHtml =
+      '<div class="sec-hdr" style="margin-top:14px">Texto extraido pelo OCR</div>'+
+      '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;'+
+           'padding:10px 14px;font-family:var(--mono);font-size:11px;max-height:200px;'+
+           'overflow-y:auto;white-space:pre-wrap;color:var(--txt2);line-height:1.5">'+
+        H(nf.ocr_texto)+
+      '</div>';
+  }
+  var pdfHtml = '<div class="sec-hdr" style="margin-top:14px">Visualizacao da Nota Fiscal</div>';
+  if (nf.pdfUrl) {
+    pdfHtml +=
+      '<div style="margin-bottom:8px;display:flex;gap:8px;align-items:center">'+
+        '<a href="'+nf.pdfUrl+'" target="_blank" class="btn btn-primary btn-sm">Abrir PDF em nova aba</a>'+
+        '<button class="btn btn-ghost btn-sm" onclick="nfTogglePdf('+idx+')">Mostrar/Ocultar PDF</button>'+
+        '<span style="font-size:11px;color:var(--txt3)">'+H(nf.arquivo)+'</span>'+
+      '</div>'+
+      '<div id="nf-pdf-wrap-'+idx+'" style="display:none">'+
+        '<div id="nf-pdf-canvas-'+idx+'" style="width:100%;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#f0f0f0;text-align:center;min-height:80px">'+
+          '<div class="loading-c"><div class="spinner"></div> Clique em Mostrar/Ocultar para carregar</div>'+
+        '</div>'+
+      '</div>';
+  } else {
+    pdfHtml += '<div class="alert-box alert-info">PDF nao disponivel nesta sessao. Reimporte o arquivo para visualizar.</div>';
+  }
+
+  modal('NF '+H(nf.numero)+' — '+H(nf.nome_emitente),
+    '<div class="info-row">'+
+      '<div class="info-item"><div class="il">Numero / Serie</div><div class="iv mono">'+H(nf.numero)+'/'+H(nf.serie)+'</div></div>'+
+      '<div class="info-item"><div class="il">Data</div><div class="iv">'+H(nf.data)+'</div></div>'+
+      '<div class="info-item"><div class="il">Placa</div><div class="iv"><span class="placa">'+H(nf.placa||'--')+'</span></div></div>'+
+      '<div class="info-item"><div class="il">Modelo / Veiculo</div><div class="iv" style="font-size:12px">'+H(nf.modelo_veiculo||'--')+'</div></div>'+
+      '<div class="info-item"><div class="il">Emitente</div><div class="iv" style="font-size:11.5px">'+H(nf.nome_emitente)+'</div></div>'+
+      '<div class="info-item"><div class="il">CNPJ Emitente</div><div class="iv mono" style="font-size:11px">'+H(nf.cnpj_emitente||'--')+'</div></div>'+
+    '</div>'+
+    '<div class="f3" style="margin-bottom:14px">'+
+      '<div class="kpi" style="padding:12px"><div class="kpi-lbl">MO (NF)</div><div class="kpi-val c-ok" style="font-size:16px">'+fmt(nf.valor_mo)+'</div></div>'+
+      '<div class="kpi" style="padding:12px"><div class="kpi-lbl">Peças (NF)</div><div class="kpi-val c-accent" style="font-size:16px">'+fmt(nf.valor_pecas)+'</div></div>'+
+      '<div class="kpi" style="padding:12px"><div class="kpi-lbl">Total NF</div><div class="kpi-val" style="font-size:16px">'+fmt(nf.valor_total)+'</div></div>'+
+    '</div>'+
+    '<div class="sec-hdr">Confronto com OS</div>'+
+    difHtml+
+    '<div class="sec-hdr">Vínculo com OS de Funilaria</div>'+
+    '<div class="f2">'+
+      '<div class="field"><label>OS vinculada</label>'+
+        '<select id="nf-os-sel-'+idx+'" onchange="vincularNfOs('+idx+')">'+osOpts+'</select>'+
+      '</div>'+
+      '<div class="field"><label>OS atual</label>'+
+        '<div style="padding:9px 11px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);font-size:12.5px;color:var(--txt2)">'+
+          (c.os?('<strong style="color:var(--accent)">'+H(c.os.nro_os)+'</strong> — '+fmtDate(c.os.data)):'não vinculada')+
+        '</div>'+
+      '</div>'+
+    '</div>'+
+    pdfHtml,
+    '<button class="btn btn-ghost" onclick="closeModal()">Fechar</button>'+
+    '<button class="btn btn-danger btn-sm" onclick="removerNf('+idx+')">Remover NF</button>',
+    'xl'
+  );
+}
+
+function nfTogglePdf(idx) {
+  var nf = _nfs[idx];
+  if (!nf || !nf.pdfUrl) return;
+  var wrap = document.getElementById('nf-pdf-wrap-'+idx);
+  var container = document.getElementById('nf-pdf-canvas-'+idx);
+  if (!wrap) return;
+
+  if (wrap.style.display === 'none') {
+    wrap.style.display = 'block';
+    // Renderizar apenas na primeira vez
+    if (container && container.children.length <= 1 && container.querySelector('.spinner')) {
+      if (typeof pdfjsLib === 'undefined') {
+        container.innerHTML = '<div style="padding:16px;color:var(--txt2)">PDF.js nao disponivel. <a href="'+nf.pdfUrl+'" target="_blank">Abrir PDF</a></div>';
+        return;
+      }
+      fetch(nf.pdfUrl).then(function(r){ return r.arrayBuffer(); })
+      .then(function(buf){
+        return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise;
+      }).then(function(pdf){
+        return pdf.getPage(1);
+      }).then(function(page){
+        var vp = page.getViewport({scale: 1.4});
+        var canvas = document.createElement('canvas');
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        canvas.style.maxWidth = '100%';
+        canvas.style.cursor = 'zoom-in';
+        canvas.title = 'Clique para abrir em nova aba';
+        canvas.onclick = function(){ window.open(nf.pdfUrl,'_blank'); };
+        var ctx = canvas.getContext('2d');
+        return page.render({canvasContext:ctx, viewport:vp}).promise.then(function(){
+          if (container) { container.innerHTML = ''; container.appendChild(canvas); }
+        });
+      }).catch(function(e){
+        if (container) container.innerHTML =
+          '<div style="padding:16px;color:var(--txt2)">Erro: '+e.message+
+          '. <a href="'+nf.pdfUrl+'" target="_blank">Abrir em nova aba</a></div>';
+      });
+    }
+  } else {
+    wrap.style.display = 'none';
+  }
+}
+
+function vincularNfOs(idx) {
+  var sel=document.getElementById('nf-os-sel-'+idx);
+  if (!sel) return;
+  _nfs[idx].os_vinculada=sel.value||null;
+  dbAtualizarVinculo(_nfs[idx]).catch(function(e){ console.warn('Erro vincular:', e); });
+  toast(sel.value?'OS '+sel.value+' vinculada!':'Vínculo removido.', sel.value?'ok':'warn');
+  closeModal();
+  setTimeout(function(){ modalNfDetalhe(idx); },100);
+}
+
+function removerNf(idx) {
+  if (!confirm('Remover esta NF?')) return;
+  var nf = _nfs[idx];
+  if (nf.pdfUrl) URL.revokeObjectURL(nf.pdfUrl);
+  dbRemoverNf(nf).catch(function(e){ console.warn('Erro remover NF:', e); });
+  _nfs.splice(idx,1);
+  closeModal();
+  toast('NF removida.','warn');
+  renderNfs();
+}
+
+/* ════════════════ MÓDULOS DE SEÇÃO ════════════════ */
+var _modPag = {};
+
+function renderModulo(modId) {
+  var mod = MODULOS_DEF.find(function(m){return m.id===modId;});
+  if (!mod) return;
+
+  var secoes = mod.secoes;
+  var osSecao = _os.filter(function(o){
+    return secoes.some(function(s){ return (o.secao||'').toUpperCase()===s.toUpperCase(); });
+  });
+
+  // KPIs
+  var total   = osSecao.length;
+  var fatPc   = osSecao.reduce(function(a,o){return a+o.fat_pecas;},0);
+  var fatMo   = osSecao.reduce(function(a,o){return a+o.fat_servico;},0);
+  var fatTot  = fatPc+fatMo;
+
+  var tiposMap={};
+  osSecao.forEach(function(o){
+    var t=o.tipo_os||'?';
+    if(!tiposMap[t]) tiposMap[t]={count:0,fat:0};
+    tiposMap[t].count++; tiposMap[t].fat+=o.fat_pecas+o.fat_servico;
+  });
+
+  // Filtro de tipo ativo
+  if (!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  var filtro = _modPag[modId];
+
+  var tipoOpts='<option value="">Todos os tipos</option>';
+  Object.keys(tiposMap).sort().forEach(function(t){
+    tipoOpts+='<option value="'+t+'"'+(filtro.tipo===t?' selected':'')+'>'+({E:'Externa',I:'Interna',G:'Garantia',R:'Revisao'}[t]||t)+' ('+tiposMap[t].count+')</option>';
+  });
+
+  S('page-'+modId,
+    '<div class="ph ph-row">'+
+      '<div><h1>'+mod.label+'</h1><p>'+total+' OS neste modulo</p></div>'+
+      (total===0 && _os.length===0?'<span class="badge b-warn">Importe OS primeiro</span>':'')  +
+    '</div>'+
+
+    '<div class="kpi-grid" style="margin-bottom:18px">'+
+      '<div class="kpi"><div class="kpi-lbl">Total OS</div><div class="kpi-val c-accent">'+total+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Pecas</div><div class="kpi-val c-accent" style="font-size:17px">'+fmt(fatPc)+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Servicos</div><div class="kpi-val c-ok" style="font-size:17px">'+fmt(fatMo)+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Total Geral</div><div class="kpi-val" style="font-size:17px">'+fmt(fatTot)+'</div></div>'+
+    '</div>'+
+
+    '<div class="toolbar" style="margin-bottom:14px">'+
+      '<div class="search-box">'+
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'+
+        '<input type="text" id="mod-q-'+modId+'" placeholder="OS, cliente, mecanico..." value="'+H(filtro.q)+'" oninput="modSetQ(\''+modId+'\',this.value)">'+
+      '</div>'+
+      '<select id="mod-tipo-'+modId+'" onchange="modSetTipo(\''+modId+'\',this.value)" style="background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--txt);font-size:12.5px;">'+tipoOpts+'</select>'+
+    '</div>'+
+
+    '<div class="card" style="padding:0">'+
+      '<div class="tbl-wrap"><table>'+
+        '<thead><tr><th>OS</th><th>Data</th><th>Tipo</th><th>Cliente</th><th>Mecanico</th><th>Pecas</th><th>Servicos</th><th>Total</th><th></th></tr></thead>'+
+        '<tbody id="mod-tbody-'+modId+'"></tbody>'+
+      '</table></div>'+
+      '<div id="mod-pag-'+modId+'" style="padding:10px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--txt2)"></div>'+
+    '</div>'
+  );
+  modRefresh(modId);
+}
+
+function modSetPag(modId, p) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].pag=p;
+  modRefresh(modId);
+}
+
+function modSetTipo(modId, val) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].tipo=val;
+  _modPag[modId].pag=0;
+  modRefresh(modId);
+}
+
+function modSetQ(modId, val) {
+  if(!_modPag[modId]) _modPag[modId]={tipo:'',q:'',pag:0};
+  _modPag[modId].q=val;
+  modRefresh(modId);
+}
+
+function modRefresh(modId) {
+  var mod   = MODULOS_DEF.find(function(m){return m.id===modId;});
+  var filtro = _modPag[modId]||{tipo:'',q:'',pag:0};
+  var secoes = mod.secoes;
+
+  var lista = _os.filter(function(o){
+    return secoes.some(function(s){return (o.secao||'').toUpperCase()===s.toUpperCase();}) &&
+      (!filtro.tipo || o.tipo_os===filtro.tipo) &&
+      (!filtro.q || o.nro_os.indexOf(filtro.q)>=0 ||
+       (o.cliente||'').toLowerCase().indexOf(filtro.q.toLowerCase())>=0 ||
+       (o.mecanico||'').toLowerCase().indexOf(filtro.q.toLowerCase())>=0);
+  });
+
+  if (!lista.length) {
+    S('mod-tbody-'+modId,'<tr><td colspan="9"><div class="empty"><p>Nenhuma OS neste filtro.</p></div></td></tr>');
+    S('mod-pag-'+modId,'');
+    return;
+  }
+
+  var PER=100, pag=filtro.pag||0, start=pag*PER;
+  if (start>=lista.length) { pag=0; start=0; _modPag[modId].pag=0; }
+  var pagina = lista.slice(start, start+PER);
+
+  S('mod-tbody-'+modId, pagina.map(function(o){
+    var total=o.fat_pecas+o.fat_servico;
+    return '<tr style="cursor:pointer" onclick=\"modalOsResumo(\''+H(o.nro_os)+'\')\"">'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(o.nro_os)+'</span></td>'+
+      '<td style="white-space:nowrap">'+fmtDate(o.data)+'</td>'+
+      '<td>'+badgeTipoOs(o.tipo_os)+'</td>'+
+      '<td style="font-size:12px;max-width:180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(o.cliente)+'</td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H((o.mecanico||'').split('/')[0].trim())+'</td>'+
+      '<td class="mono '+(o.fat_pecas>0?'c-accent':'')+'">'+fmt(o.fat_pecas)+'</td>'+
+      '<td class="mono '+(o.fat_servico>0?'c-ok':'')+'">'+fmt(o.fat_servico)+'</td>'+
+      '<td class="mono" style="font-weight:600">'+fmt(total)+'</td>'+
+      '<td><button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();modalOsDetalhe(\''+H(o.nro_os)+'\')">OS/Val</button></td>'+
+    '</tr>';
+  }).join(''));
+
+  var total2=lista.length, pages=Math.ceil(total2/PER);
+  var pagHtml='<span>'+(start+1)+'-'+Math.min(start+PER,total2)+' de '+total2+'</span>';
+  if(pages>1){
+    pagHtml+='<span style="margin-left:10px">';
+    for(var i=0;i<Math.min(pages,8);i++){
+      pagHtml+='<button class="btn btn-ghost btn-xs'+(i===pag?' active':'')+'" style="margin-left:3px" onclick="modSetPag(\''+modId+'\','+i+')">'+(i+1)+'</button>';
+    }
+    pagHtml+='</span>';
+  }
+  S('mod-pag-'+modId, pagHtml);
+}
+
+/* ════════════════ CONFRONTO ════════════════ */
+function renderConfronto() {
+  dbg("renderConfronto called nfs="+_nfs.length+" os="+_os.length);
+  if (_nfs.length===0||_os.length===0) {
+    S('page-confronto',
+      '<div class="ph"><h1>Confronto NF x OS</h1><p>Cruzamento entre notas fiscais e ordens de servico</p></div>'+
+      '<div class="card"><div class="empty"><p>Importe OS (TXT) e NFs (PDF) para iniciar. <button id="conf-btn-imp" class="btn btn-ghost btn-sm">Ir para Importacao</button></p></div></div>'
+    );
+    var e=document.getElementById('conf-btn-imp'); if(e) e.onclick=function(){showPage('importacao');};
+    return;
+  }
+  var ok=0,divN=0,pend=0,totalDif=0;
+  var confrontos=_nfs.map(function(n,i){
+    try{ var c=calcConfronto(n,_os); return {c:c,idx:i,nf:n}; }
+    catch(e){ return {c:{status:'sem_os',dif_total:0,nf:n},idx:i,nf:n}; }
+  });
+  confrontos.forEach(function(x){
+    if(x.c.status==='ok') ok++;
+    else if(x.c.status==='diverge'){divN++;totalDif+=(x.c.dif_total||0);}
+    else pend++;
+  });
+  var rows=confrontos.map(function(x){
+    var c=x.c, nf=x.nf, idx=x.idx;
+    var rowCls=c.status==='ok'?'row-border-ok':c.status==='diverge'?'row-border-danger':'row-border-warn';
+    var osHtml=c.os?('<span class="vinculo-chip">'+H(c.os.nro_os)+'</span>'):'<span class="sem-vinculo-chip">--</span>';
+    var difHtml=c.dif_total!==undefined?('<span class="mono '+(Math.abs(c.dif_total)<0.1?'c-ok':c.dif_total>0?'c-danger':'c-warn')+'">'+(c.dif_total>0?'+ ':'')+fmt(c.dif_total)+'</span>'):'<span style="color:var(--txt3)">--</span>';
+    var espHtml=c.esperado_total!==undefined?('<span class="mono">'+fmt(c.esperado_total)+'</span>'):'<span style="color:var(--txt3)">--</span>';
+    return '<tr class="'+rowCls+'" data-idx="'+idx+'" style="cursor:pointer">'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.nome_emitente)+'</td>'+
+      '<td>'+osHtml+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_total)+'</td>'+
+      '<td>'+espHtml+'</td>'+
+      '<td>'+difHtml+'</td>'+
+      '<td>'+badgeStatus(c.status)+'</td>'+
+      '<td><button class="btn btn-ghost btn-xs" data-detail="'+idx+'">Detalhe</button></td>'+
+    '</tr>';
+  }).join('');
+  S('page-confronto',
+    '<div class="ph"><h1>Confronto NF x OS</h1><p>'+_nfs.length+' notas cruzadas com '+_os.length+' OS</p></div>'+
+    '<div class="kpi-grid">'+
+      '<div class="kpi"><div class="kpi-lbl">OK</div><div class="kpi-val c-ok">'+ok+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Divergentes</div><div class="kpi-val c-danger">'+divN+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Pendentes</div><div class="kpi-val c-warn">'+pend+'</div></div>'+
+      '<div class="kpi"><div class="kpi-lbl">Diferenca total</div><div class="kpi-val '+(Math.abs(totalDif)<0.1?'c-ok':totalDif>0?'c-danger':'c-warn')+'" style="font-size:17px">'+fmt(totalDif)+'</div></div>'+
+    '</div>'+
+    '<div class="card" style="padding:0"><div class="tbl-wrap"><table id="conf-table">'+
+      '<thead><tr><th>NF</th><th>Placa</th><th>Emitente</th><th>OS Vinc.</th><th>Valor NF</th><th>Esperado</th><th>Diferenca</th><th>Status</th><th></th></tr></thead>'+
+      '<tbody>'+rows+'</tbody>'+
+    '</table></div></div>'
+  );
+  var tbl=document.getElementById('conf-table');
+  if(tbl) tbl.onclick=function(ev){
+    var btn=ev.target.closest('[data-detail]');
+    var row=ev.target.closest('[data-idx]');
+    if(btn) modalNfDetalhe(parseInt(btn.getAttribute('data-detail')));
+    else if(row) modalNfDetalhe(parseInt(row.getAttribute('data-idx')));
+  };
+}
+
+/* ════════════════ IMPORTAÇÃO ════════════════ */
+var _impTab='os';
+
+function renderImportacao() {
+  S('page-importacao',
+    '<div class="ph"><h1>Importação</h1><p>Importe relatórios de OS (TXT) e notas fiscais (PDF)</p></div>'+
+    '<div class="tabs">'+
+      '<button class="tab-btn" onclick="impTab(\'os\')">OS (TXT)</button>'+
+      '<button class="tab-btn" onclick="impTab(\'nf\')">NFs (PDF)</button>'+
+      '<button class="tab-btn" onclick="impTab(\'analise\')">Analise do Banco</button>'+
+    '</div>'+
+    '<div id="imp-content"></div>'
+  );
+  renderImpContent();
+}
+
+function impTab(t){ _impTab=t; document.querySelectorAll('.tab-btn').forEach(function(b,i){b.classList.toggle('active',(i===0&&t==='os')||(i===1&&t==='nf')||(i===2&&t==='analise'));}); renderImpContent(); }
+
+function renderImpContent() {
+  if (_impTab==='os') {
+    S('imp-content',
+      '<div class="card">'+
+        '<div class="card-title">Importar Relatório de OS (TXT)</div>'+
+        '<div class="alert-box alert-info" style="margin-bottom:16px">Arquivo TXT separado por <strong>;</strong> com header. Períodos: 16/12 a 24/01, 25/01 a 24/02 etc. Múltiplos arquivos se acumulam.</div>'+
+        '<div class="drop-zone" id="imp-os-zone" onclick="document.getElementById(\'imp-os-file\').click()" ondragover="impDrag(event,\'imp-os-zone\')" ondragleave="impDragEnd(\'imp-os-zone\')" ondrop="impDropOs(event)">'+
+          '<svg viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>'+
+          '<p>Clique ou arraste o arquivo TXT aqui</p>'+
+          '<span>Ex: Indaiatuba_1612_a_2401.txt</span>'+
+        '</div>'+
+        '<input type="file" id="imp-os-file" accept=".txt,.csv" style="display:none" onchange="impOsFile(event)">'+
+        '<div id="imp-os-result" style="margin-top:16px"></div>'+
+        (_os.length>0?
+          '<div style="margin-top:16px;padding:14px;background:var(--bg3);border-radius:8px;border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">'+
+            '<span style="font-size:12.5px;color:var(--ok);font-weight:600">'+_os.length+' OS e '+_osRows.length+' linhas carregadas</span>'+
+            '<button class="btn btn-danger btn-sm" onclick="limparOs()">Limpar</button>'+
+          '</div>'
+          : ''
+        )+
+      '</div>'
+    );
+  } else if (_impTab==='analise') {
+    renderImpAnalise();
+    return;
+  } else {
+    S('imp-content',
+      '<div class="card">'+
+        '<div class="card-title">Importar Notas Fiscais em PDF</div>'+
+        '<div class="alert-box alert-info" style="margin-bottom:16px">'+
+          'Aceita múltiplos PDFs de NFS-e (NFSe Campinas). O sistema extrai: número, placa, MO, peças e total.<br>'+
+          '<strong>Cruzamento:</strong> busca OS de Funilaria pela placa do veículo ou pelo valor esperado conforme regra contratual.'+
+        '</div>'+
+        '<div class="drop-zone" id="imp-nf-zone" onclick="document.getElementById(\'imp-nf-file\').click()" ondragover="impDrag(event,\'imp-nf-zone\')" ondragleave="impDragEnd(\'imp-nf-zone\')" ondrop="impDropNf(event)">'+
+          '<svg viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>'+
+          '<p>Clique ou arraste PDFs aqui</p>'+
+          '<span>Aceita múltiplos arquivos de uma vez</span>'+
+        '</div>'+
+        '<input type="file" id="imp-nf-file" accept=".pdf" multiple style="display:none" onchange="impNfFile(event)">'+
+        '<div id="imp-nf-result" style="margin-top:16px"></div>'+
+        (_nfs.length>0?
+          '<div style="margin-top:16px;padding:14px;background:var(--bg3);border-radius:8px;border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">'+
+            '<span style="font-size:12.5px;color:var(--ok);font-weight:600">'+_nfs.length+' NF(s) carregadas</span>'+
+            '<div style="display:flex;gap:8px">'+
+              '<button class="btn btn-ghost btn-sm" onclick="showPage(\'confronto\')">Ver Confronto</button>'+
+              '<button class="btn btn-danger btn-sm" onclick="limparNfs()">Limpar</button>'+
+            '</div>'+
+          '</div>'
+          : ''
+        )+
+      '</div>'
+    );
+  }
+}
+
+function impDrag(e,id){ e.preventDefault(); document.getElementById(id).classList.add('drag'); }
+function impDragEnd(id){ document.getElementById(id).classList.remove('drag'); }
+function impDropOs(e){ e.preventDefault(); impDragEnd('imp-os-zone'); var f=e.dataTransfer.files[0]; if(f) processOsTxt(f); }
+function impDropNf(e){ e.preventDefault(); impDragEnd('imp-nf-zone'); processNfPdfs(Array.from(e.dataTransfer.files)); }
+function impOsFile(e){ if(e.target.files[0]) processOsTxt(e.target.files[0]); }
+function impNfFile(e){ processNfPdfs(Array.from(e.target.files)); }
+
+function processOsTxt(file) {
+  S('imp-os-result','<div class="loading-c"><div class="spinner"></div> Processando '+H(file.name)+'...</div>');
+  var reader=new FileReader();
+  reader.onload=function(e){
+    var rows=parseTxtOs(e.target.result);
+    _osRows=_osRows.concat(rows);
+    _os=agruparOs(_osRows);
+    var funil=_os.filter(function(o){return o.secao==='FUNILARIA';}).length;
+    S('imp-os-result','<div class="loading-c"><div class="spinner"></div> Salvando '+rows.length+' linhas no banco...</div>');
+    dbSalvarOsLinhas(rows, file.name).then(function() {
+      S('imp-os-result',
+        '<div class="alert-box alert-ok">'+
+          '<strong>Importado e salvo!</strong> '+rows.length+' linhas -> <strong>'+_os.length+' OS</strong> agrupadas ('+funil+' de Funilaria)'+
+        '</div>'
+      );
+      renderImpContent();
+      toast(_os.length+' OS salvas no Supabase!');
+    }).catch(function(err) {
+      console.error('Erro ao salvar OS:', err);
+      S('imp-os-result','<div class="alert-box alert-ok"><strong>Importado localmente</strong> (erro ao salvar no banco: '+err.message+')</div>');
+      renderImpContent();
+      toast('OS carregadas (sem persistência).','warn');
+    });
+  };
+  reader.readAsText(file,'latin1');
+}
+
+function processNfPdfs(files) {
+  var pdfs = files.filter(function(f){ return f.name.toLowerCase().endsWith('.pdf'); });
+  if (!pdfs.length) { toast('Selecione PDFs.','warn'); return; }
+
+  var jaExist = _nfs.map(function(n){ return n.arquivo; });
+  var novas   = pdfs.filter(function(f){ return jaExist.indexOf(f.name) < 0; });
+  var dup     = pdfs.length - novas.length;
+  if (!novas.length) { toast('Todos ja foram importados.','warn'); return; }
+  if (dup > 0) toast(dup + ' duplicado(s) ignorado(s).','warn');
+
+  if (typeof pdfjsLib === 'undefined') {
+    toast('PDF.js nao carregou. Verifique a conexao.','danger'); return;
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+
+  var total = novas.length, processados = [], pending = total;
+
+  novas.forEach(function(file, idx) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var buf = e.target.result;
+      var pdfUrl = URL.createObjectURL(new Blob([buf], {type:'application/pdf'}));
+
+      S('imp-nf-result',
+        '<div class="loading-c"><div class="spinner"></div>' +
+        ' Lendo ' + (idx+1) + '/' + total + ': ' + H(file.name) + '</div>'
+      );
+
+      // Passo 1: PDF -> imagem JPEG via PDF.js
+      pdfParaImagem(buf)
+        .then(function(imgB64) {
+          // Passo 2: Imagem -> JSON via Claude Vision
+          return claudeExtrairNf(imgB64, file.name, pdfUrl, buf);
+        })
+        .then(function(nf) {
+          processados.push(nf);
+          pending--;
+          if (pending === 0) finalizarNfs(processados);
+        })
+        .catch(function(err) {
+          dbg('ERRO ' + file.name + ': ' + err.message);
+          // Fallback: salvar sem dados mas com PDF para tentar depois
+          processados.push({
+            numero:'', serie:'', data:'', cnpj_emitente:'', nome_emitente:'',
+            valor_total:0, valor_mo:0, valor_pecas:0, placa:'', modelo_veiculo:'',
+            descricao:'ERRO: ' + err.message.substring(0,100),
+            ocr_texto:'', arquivo:file.name, pdfUrl:pdfUrl, os_vinculada:null,
+            _pdfBuf: buf
+          });
+          pending--;
+          if (pending === 0) finalizarNfs(processados);
+        });
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function pdfParaImagem(buffer) {
+  var pdf  = await pdfjsLib.getDocument({data: new Uint8Array(buffer)}).promise;
+  var page = await pdf.getPage(1);
+  var vp   = page.getViewport({scale: 2.0});
+  var canvas = document.createElement('canvas');
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+  // JPEG 90% - bom equilíbrio qualidade/tamanho para OCR
+  var dataUrl = canvas.toDataURL('image/jpeg', 0.90);
+  return dataUrl.split(',')[1];
+}
+
+async function claudeExtrairNf(imgB64, nomeArq, pdfUrl, pdfBuf) {
+  var PROMPT = 'Voce e um extrator de dados de NFS-e (Nota Fiscal de Servicos Eletronica) brasileira. ' +
+    'Analise a imagem e extraia os dados. Retorne SOMENTE JSON valido, sem markdown, sem explicacao. ' +
+    'Formato exato:\n' +
+    '{"numero":"5728","serie":"E","data":"12/06/2026","cnpj_emitente":"43.678.634/0001-00",' +
+    '"nome_emitente":"SM REPARACOES AUTOMOTIVAS LTDA","placa":"UES2C99","modelo_veiculo":"TRACKER PRETO",' +
+    '"valor_mo":1680.00,"valor_pecas":271.66,"valor_total":1951.66,' +
+    '"vencimento":"11/07/2026","descricao":"Funilaria e pintura"}\n\n' +
+    'REGRAS:\n' +
+    '- numero: so os digitos do Numero/Serie (ex: campo "5728 / E" -> numero=5728)\n' +
+    '- data: data de emissao DD/MM/AAAA\n' +
+    '- vencimento: data de pagamento mencionada na descricao (ex: "PAGAMENTO PARA: 11/07/26" -> "11/07/2026")\n' +
+    '- placa: placa do veiculo na descricao do servico, SEM hifen, maiusculo (ex: UES2C99)\n' +
+    '- modelo_veiculo: modelo e cor (ex: TRACKER PRETO, ONIX BRANCO)\n' +
+    '- valor_mo: valor de MAO DE OBRA que a empresa recebe (apos percentual se houver, ex: "60% = R$ 1.680,00" -> 1680.00)\n' +
+    '- valor_pecas: valor de PECAS que a empresa recebe (apos percentual se houver, ex: "5% = R$ 271,66" -> 271.66)\n' +
+    '- valor_total: Valor Liquido da NFSe (campo no rodape)\n' +
+    '- todos os valores como numero com ponto decimal\n' +
+    '- se um campo nao existir, use "" para texto ou 0 para numero';
+
+  var resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 500,
+      messages: [{
+        role: 'user',
+        content: [
+          {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: imgB64}},
+          {type: 'text', text: PROMPT}
+        ]
+      }]
+    })
+  });
+
+  if (!resp.ok) {
+    var errTxt = await resp.text();
+    throw new Error('API ' + resp.status + ': ' + errTxt.substring(0,120));
+  }
+
+  var data = await resp.json();
+  var txt = ((data.content||[])[0]||{}).text || '';
+  txt = txt.replace(/^```[a-z]*\s*/i,'').replace(/\s*```$/,'').trim();
+
+  var parsed;
+  try { parsed = JSON.parse(txt); }
+  catch(e) {
+    var m = txt.match(/\{[\s\S]+\}/);
+    if (m) parsed = JSON.parse(m[0]);
+    else throw new Error('Resposta invalida: ' + txt.substring(0,80));
+  }
+
+  function n(v) {
+    if (typeof v === 'number') return isNaN(v) ? 0 : v;
+    var sv = String(v||'').replace(/[^\d,\.]/g,'');
+    if (sv.indexOf(',')>-1 && sv.indexOf('.')>-1) sv = sv.replace(/\./g,'').replace(',','.');
+    else if (sv.indexOf(',')>-1) sv = sv.replace(',','.');
+    return parseFloat(sv) || 0;
+  }
+
+  return {
+    numero:         String(parsed.numero||''),
+    serie:          String(parsed.serie||''),
+    data:           String(parsed.data||''),
+    vencimento:     String(parsed.vencimento||''),
+    cnpj_emitente:  String(parsed.cnpj_emitente||''),
+    nome_emitente:  String(parsed.nome_emitente||''),
+    placa:          String(parsed.placa||'').replace(/[-\s]/g,'').toUpperCase(),
+    modelo_veiculo: String(parsed.modelo_veiculo||''),
+    valor_mo:       n(parsed.valor_mo),
+    valor_pecas:    n(parsed.valor_pecas),
+    valor_total:    n(parsed.valor_total),
+    descricao:      String(parsed.descricao||''),
+    ocr_texto:      '',
+    arquivo:        nomeArq,
+    pdfUrl:         pdfUrl,
+    _pdfBuf:        pdfBuf,
+    os_vinculada:   null
+  };
+}
+
+
+
+
+
+
+
+
+
+
+
+
+function finalizarNfs(lista) {
+  var arquivosExistentes = _nfs.map(function(n){ return n.arquivo; });
+  var novas = lista.filter(function(n){ return arquivosExistentes.indexOf(n.arquivo) < 0; });
+  if (!novas.length) { toast('Nenhuma NF nova (todas ja importadas).','warn'); return; }
+
+  novas.forEach(function(nf) {
+    dbSalvarNf(nf).catch(function(e){ console.warn('Erro salvar NF:', e); });
+  });
+  _nfs = _nfs.concat(novas);
+
+  var rows = novas.map(function(nf) {
+    var c = calcConfronto(nf, _os);
+    var osHtml = c.os
+      ? '<span class="vinculo-chip">'+H(c.os.nro_os)+'</span>'
+      : '<span class="sem-vinculo-chip">Nao encontrada</span>';
+    return '<tr>'+
+      '<td><span class="mono" style="color:var(--accent);font-weight:700">'+H(nf.numero)+'</span></td>'+
+      '<td>'+H(nf.data)+'</td>'+
+      '<td style="font-size:11px;max-width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'+H(nf.modelo_veiculo||'--')+'</td>'+
+      '<td style="font-size:11.5px">'+H(nf.nome_emitente)+'</td>'+
+      '<td><span class="placa">'+H(nf.placa||'--')+'</span></td>'+
+      '<td style="font-size:11.5px">'+H(nf.modelo_veiculo||'--')+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_mo)+'</td>'+
+      '<td class="mono">'+fmt(nf.valor_pecas)+'</td>'+
+      '<td class="mono" style="font-weight:600">'+fmt(nf.valor_total)+'</td>'+
+      '<td>'+osHtml+'</td>'+
+    '</tr>';
+  }).join('');
+
+  S('imp-nf-result',
+    '<div class="alert-box alert-ok" style="margin-bottom:12px"><strong>'+novas.length+' NF(s) importada(s)!</strong> Clique na linha para ver detalhes.</div>'+
+    '<div class="tbl-wrap"><table>'+
+      '<thead><tr><th>NF</th><th>Data</th><th>Emitente</th><th>Placa</th><th>Modelo</th><th>MO</th><th>Pecas</th><th>Total</th><th>OS</th></tr></thead>'+
+      '<tbody>'+rows+'</tbody>'+
+    '</table></div>'+
+    '<div style="margin-top:12px;display:flex;gap:8px">'+
+      '<button class="btn btn-primary" onclick="showPage(\'confronto\')">Ver Confronto</button>'+
+      '<button class="btn btn-ghost" onclick="showPage(\'nfs\')">Ver todas as NFs</button>'+
+    '</div>'
+  );
+  renderImpContent();
+  toast(_nfs.length+' NF(s) no sistema!');
+}
+
+function impLimparTudo() {
+  if(!confirm('Excluir TODOS os relatorios e OS do banco?')) return;
+  dbLimparOs().then(function(){
+    _os=[]; _osRows=[];
+    toast('Banco limpo!','warn');
+    renderImpAnalise();
+  });
+}
+
+function renderImpAnalise() {
+  S('imp-content','<div class="loading-c"><div class="spinner"></div> Consultando Supabase...</div>');
+  Promise.all([
+    _supa.from('relatorios').select('id,nome_arquivo,total_linhas,total_os,importado_em').order('importado_em',{ascending:false}),
+    _supa.from('os_linhas').select('id',{count:'exact',head:true}),
+    _supa.from('nfs').select('id,numero,nome_emitente,placa,valor_total,importado_em',{count:'exact'}).order('importado_em',{ascending:false}),
+    _supa.from('fornecedores').select('id,nome,ativo')
+  ]).then(function(results){
+    var relatorios = results[0].data||[];
+    var totalOsLinhas = results[1].count||0;
+    var nfsDb = results[2].data||[];
+    var totalNfsDb = results[2].count||0;
+    var fornDb = results[3].data||[];
+
+    var relRows = relatorios.map(function(r){
+      return '<tr>'+
+        '<td class="mono" style="font-size:11px">'+H(r.nome_arquivo)+'</td>'+
+        '<td>'+H((r.importado_em||'').substring(0,16).replace('T',' '))+'</td>'+
+        '<td class="mono">'+r.total_linhas+'</td>'+
+        '<td class="mono c-accent">'+r.total_os+'</td>'+
+        '<td><button class="btn btn-danger btn-xs" onclick="excluirRelatorio('+r.id+')">Excluir</button></td>'+
+      '</tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--txt3);padding:16px;text-align:center">Nenhum relatorio importado</td></tr>';
+
+    var nfRows = nfsDb.slice(0,10).map(function(n){
+      return '<tr>'+
+        '<td class="mono" style="color:var(--accent);font-weight:700">'+H(n.numero)+'</td>'+
+        '<td style="font-size:11.5px">'+H(n.nome_emitente)+'</td>'+
+        '<td><span class="placa">'+H(n.placa||'--')+'</span></td>'+
+        '<td class="mono">'+fmt(parseFloat(n.valor_total)||0)+'</td>'+
+        '<td style="font-size:11px;color:var(--txt2)">'+H((n.importado_em||'').substring(0,10))+'</td>'+
+      '</tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--txt3);padding:16px;text-align:center">Nenhuma NF no banco</td></tr>';
+
+    S('imp-content',
+      '<div class="card">'+
+        '<div class="card-title">Resumo do banco Supabase</div>'+
+        '<div class="kpi-grid">'+
+          '<div class="kpi"><div class="kpi-lbl">Relatorios OS</div><div class="kpi-val c-accent">'+relatorios.length+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">Linhas OS no banco</div><div class="kpi-val c-accent">'+totalOsLinhas+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">OS em memoria</div><div class="kpi-val">'+_os.length+'</div><div class="kpi-sub">'+(totalOsLinhas>0&&_os.length===0?'<span class="c-warn">Recarregue a pagina</span>':'em sincronia')+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">NFs no banco</div><div class="kpi-val c-accent">'+totalNfsDb+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">NFs em memoria</div><div class="kpi-val">'+_nfs.length+'</div></div>'+
+          '<div class="kpi"><div class="kpi-lbl">Fornecedores</div><div class="kpi-val">'+fornDb.length+'</div></div>'+
+        '</div>'+
+        (totalOsLinhas>0&&_os.length===0
+          ? '<div class="alert-box alert-warn" style="margin-top:12px">OS estao no banco mas nao carregadas em memoria. Recarregue a pagina para sincronizar.</div>'
+          : ''
+        )+
+        (totalOsLinhas===0
+          ? '<div class="alert-box alert-info" style="margin-top:12px">Banco vazio. Importe os arquivos TXT na aba OS.</div>'
+          : ''
+        )+
+      '</div>'+
+
+      '<div class="card">'+
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">'+
+          '<div class="card-title" style="margin:0">Relatorios importados</div>'+
+          '<button class="btn btn-danger btn-sm" onclick="impLimparTudo()">Limpar tudo</button>'+
+        '</div>'+
+        '<div class="tbl-wrap"><table>'+
+          '<thead><tr><th>Arquivo</th><th>Importado em</th><th>Linhas</th><th>OS</th><th></th></tr></thead>'+
+          '<tbody>'+relRows+'</tbody>'+
+        '</table></div>'+
+      '</div>'+
+
+      '<div class="card">'+
+        '<div class="card-title">Ultimas NFs no banco ('+totalNfsDb+' total)</div>'+
+        '<div class="tbl-wrap"><table>'+
+          '<thead><tr><th>NF</th><th>Emitente</th><th>Placa</th><th>Total</th><th>Data</th></tr></thead>'+
+          '<tbody>'+nfRows+'</tbody>'+
+        '</table></div>'+
+        (totalNfsDb>10?'<div style="font-size:11.5px;color:var(--txt2);margin-top:8px">Exibindo ultimas 10 de '+totalNfsDb+'</div>':'')+
+      '</div>'
+    );
+  }).catch(function(err){
+    S('imp-content','<div class="alert-box alert-danger">Erro ao consultar banco: '+H(err.message)+'</div>');
+  });
+}
+
+async function excluirRelatorio(relId) {
+  if(!confirm('Excluir este relatorio e suas OS do banco?')) return;
+  await _supa.from('os_linhas').delete().eq('relatorio_id',relId);
+  await _supa.from('relatorios').delete().eq('id',relId);
+  // Recarregar OS do banco
+  var ro=await _supa.from('os_linhas').select('*').order('nro_os');
+  if(ro.data){
+    _osRows=ro.data.map(function(r){return{NRO_OS:r.nro_os,TIPO_ITEM:r.tipo_item,TIPO_OS:r.tipo_os,NRO_LANCAMENTO:r.nro_lancamento,TIPO_SERVICO:r.tipo_servico,CONTATO:r.contato,DTA_FIM_FRANQUIA:r.dta_fim_franquia,NRO_NOTA:r.nro_nota,SERIE_NOTA:r.serie_nota,DTA_EMISSAO:r.dta_emissao,DATA:r.data_os,VAL_UNITARIO:String(r.val_unitario||0),VLR_ITEM:String(r.vlr_item||0),QUANTIDADE:String(r.quantidade||1),VAL_DESCONTO:String(r.val_desconto||0),NOME_CLIENTE:r.nome_cliente||'',MECANICO:r.mecanico||'',NOME_MECANICO:r.nome_mecanico||'',EQUIPE:r.equipe||'',NOME_EQUIPE:r.nome_equipe||'',SECAO_OFICINA:r.secao_oficina||'',NOME_SECAO:r.nome_secao||'',CATEGORIA_OS:r.categoria_os||'',NOME_CATEGORIA:r.nome_categoria||'',DESCRICAO:r.descricao||'',ITEM:r.item||'',OBSERVACAO:r.observacao||'',DES_DIAGNOSTICO:r.des_diagnostico||''};});
+    _os=agruparOs(_osRows);
+  }
+  toast('Relatorio excluido!','warn');
+  renderImpAnalise();
+}
+
+function limparOs(){ if(!confirm('Limpar todas as OS do banco?')) return; _os=[]; _osRows=[]; dbLimparOs().catch(function(e){console.warn(e);}); toast('OS limpas.','warn'); renderImportacao(); }
+function limparNfs(){ if(!confirm('Limpar todas as NFs do banco?')) return; _nfs.forEach(function(n){if(n.pdfUrl) URL.revokeObjectURL(n.pdfUrl);}); _nfs=[]; dbLimparNfs().catch(function(e){console.warn(e);}); toast('NFs limpas.','warn'); renderImportacao(); }
+
+/* ════════════════ CONFIG ════════════════ */
+function renderConfig() {
+  var modHtml = MODULOS_DEF.map(function(m,i){
+    var ativo = (_cfg&&_cfg.modulos_ativos&&_cfg.modulos_ativos[m.id]!==false);
+    var osCount = _os.filter(function(o){
+      return m.secoes.some(function(s){return (o.secao||'').toUpperCase()===s.toUpperCase();});
+    }).length;
+    return '<div class="card" style="padding:14px 18px;display:flex;align-items:center;gap:16px;margin-bottom:10px">'+
+      '<div style="flex:1">'+
+        '<div style="font-weight:600;font-size:13.5px">'+H(m.label)+'</div>'+
+        '<div style="font-size:11.5px;color:var(--txt2);margin-top:2px">'+
+          'Secoes: '+H(m.secoes.join(', '))+' | '+osCount+' OS'+
+        '</div>'+
+      '</div>'+
+      '<div style="display:flex;align-items:center;gap:10px">'+
+        '<span style="font-size:11.5px;color:'+(ativo?'var(--ok)':'var(--txt3)')+'">'+
+          (ativo?'Visivel':'Oculto')+'</span>'+
+        '<button onclick=\"toggleModulo(\''+m.id+'\')\"" class="btn '+(ativo?'btn-ok':'btn-ghost')+' btn-sm">'+
+          (ativo?'Ativo':'Inativo')+
+        '</button>'+
+        '<button onclick="editarModulo('+i+')" class="btn btn-ghost btn-xs">Editar</button>'+
+      '</div>'+
+    '</div>';
+  }).join('');
+
+  var fornHtml=(_cfg.fornecedores||[]).map(function(f,i){
+    var r=f.regras;
+    return '<div class="card" style="margin-bottom:10px">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
+        '<div><div style="font-weight:600;font-size:13px">'+H(f.nome)+'</div>'+
+        '<div style="font-size:11px;color:var(--txt2)">'+H(f.cnpj)+'</div></div>'+
+        '<button class="btn btn-ghost btn-sm" onclick="modalEditForn('+i+')">Editar regras</button>'+
+      '</div>'+
+      '<div class="f3">'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">MO Fornecedor</div><div class="kpi-val c-ok">'+r.servico_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.servico_pct_fornecedor)+'%</div></div>'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">Pecas Fornecedor</div><div class="kpi-val c-accent">'+r.pecas_pct_fornecedor+'%</div><div class="kpi-sub">Automec: '+(100-r.pecas_pct_fornecedor)+'%</div></div>'+
+        '<div class="kpi" style="padding:11px"><div class="kpi-lbl">OS Interna</div><div class="kpi-val c-purple">'+(r.interno_valor_igual?'Valor igual':'% normal')+'</div></div>'+
+      '</div>'+
+    '</div>';
+  }).join('');
+
+  S('page-config',
+    '<div class="ph"><h1>Configuracoes</h1><p>Modulos, contratos e parametros do sistema</p></div>'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
+      '<div style="font-weight:600;font-size:14px">Modulos do sistema</div>'+
+      '<span style="font-size:11.5px;color:var(--txt2)">Clique em Ativo/Inativo para exibir ou ocultar no menu</span>'+
+    '</div>'+
+    modHtml+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin:20px 0 12px">'+
+      '<div style="font-weight:600;font-size:14px">Fornecedores e Contratos</div>'+
+      '<button class="btn btn-primary btn-sm" onclick="modalNovoForn()">+ Novo fornecedor</button>'+
+    '</div>'+
+    fornHtml+
+    '<div class="card" style="margin-top:14px">'+
+      '<div class="card-title">Conexao Supabase</div>'+
+      '<div class="f2">'+
+        '<div class="field"><label>URL</label><input type="text" value="'+H(SUPA_URL)+'" readonly></div>'+
+        '<div class="field"><label>Chave publica</label><input type="text" value="'+H(SUPA_KEY.substring(0,30))+'..." readonly></div>'+
+      '</div>'+
+    '</div>'+
+    '<div class="card"><div style="font-size:13px;color:var(--txt2)"><strong style="color:var(--txt)">FiscalCheck</strong> v1.2.0 | HTML + JS + Supabase</div></div>'
+  );
+}
+
+function toggleModulo(modId) {
+  if (!_cfg.modulos_ativos) _cfg.modulos_ativos={};
+  var cur = _cfg.modulos_ativos[modId]!==false;
+  _cfg.modulos_ativos[modId] = !cur;
+  var mod = MODULOS_DEF.find(function(m){return m.id===modId;});
+  if(mod) mod.ativo=!cur;
+  renderSidebar();
+  renderConfig();
+  toast(mod.label+' '+((!cur)?'ativado':'desativado')+'!',(!cur)?'ok':'warn');
+}
+
+function editarModulo(idx) {
+  var m=MODULOS_DEF[idx];
+  modal('Editar Modulo',
+    '<div class="field"><label>Nome</label><input type="text" id="em-nome" value="'+H(m.label)+'"></div>'+
+    '<div class="field"><label>Secoes de OS (virgula)</label>'+
+      '<input type="text" id="em-secoes" value="'+H(m.secoes.join(','))+'">'+
+      '<div style="font-size:11px;color:var(--txt2);margin-top:4px">Ex: MECANICA, FUNILARIA, FROTAS, ALINHAMENTO, ACESSORIOS</div>'+
+    '</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>'+
+    '<button class="btn btn-primary" onclick="salvarModulo('+idx+')">Salvar</button>'
+  );
+}
+
+function salvarModulo(idx) {
+  var nome=document.getElementById('em-nome').value.trim();
+  var secs=document.getElementById('em-secoes').value.split(',').map(function(s){return s.trim().toUpperCase();}).filter(Boolean);
+  if(!nome||!secs.length){toast('Preencha os campos.','warn');return;}
+  MODULOS_DEF[idx].label=nome;
+  MODULOS_DEF[idx].secoes=secs;
+  closeModal(); renderSidebar(); renderConfig();
+  toast('Modulo salvo!');
+}
+
+/* ── INIT ─────────────────────────────────────────── */
+document.getElementById('l-user').focus();
+</script>
+</body>
+</html>
